@@ -48,6 +48,10 @@ experiments/**/simulations/
 !tests/data/*
 !input/community_mobility_test.csv
 !input/workplace_mobility_test.csv
+!experiments/phase2/input/default_params.json
+!experiments/phase2/input/people_test.csv
+!experiments/phase2/input/priors.json
+!experiments/phase2/input/prod-smc-config.yaml
 
 
 #####
