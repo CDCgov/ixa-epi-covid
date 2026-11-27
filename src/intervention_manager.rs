@@ -439,45 +439,6 @@ pub trait InterventionContextExt:
         });
     }
 
-    fn set_accepts_intervention(&mut self, intervention: Intervention) {
-        // Not including the geography in the registration person property could lead to
-        // not handling overriding itinerary modifiers correctly.
-        let people: Vec<PersonId> = match (intervention.geography, intervention.modifier) {
-            (Geography::State(code), Modifier::SchoolClosure) => self
-                .query_result_iterator(with!(Person, SchoolState(Some(code))))
-                .collect(),
-            (Geography::County(code), Modifier::SchoolClosure) => self
-                .query_result_iterator(with!(Person, SchoolCounty(Some(code))))
-                .collect(),
-            (Geography::State(code), Modifier::WorkplaceMobilityReduction) => self
-                .query_result_iterator(with!(Person, WorkState(Some(code))))
-                .collect(),
-            (Geography::County(code), Modifier::WorkplaceMobilityReduction) => self
-                .query_result_iterator(with!(Person, WorkCounty(Some(code))))
-                .collect(),
-            (Geography::State(code), Modifier::CommunityMobilityReduction) => self
-                .query_result_iterator(with!(Person, HomeState(Some(code))))
-                .collect(),
-            (Geography::County(code), Modifier::CommunityMobilityReduction) => self
-                .query_result_iterator(with!(Person, HomeCounty(Some(code))))
-                .collect(),
-            (Geography::State(code), Modifier::MaskMandate) => self
-                .query_result_iterator(with!(Person, HomeState(Some(code))))
-                .collect(),
-            (Geography::County(code), Modifier::MaskMandate) => self
-                .query_result_iterator(with!(Person, HomeCounty(Some(code))))
-                .collect(),
-        };
-        for person in people {
-            let accepts = self.sample_bool(InterventionRng, intervention.acceptance_probability);
-            let mut current_accepts = self.get_property::<Person, AcceptsIntervention>(person);
-            // Overwrite rather than only set, so a repeated activation resamples instead of
-            // compounding acceptance from earlier ones.
-            current_accepts.0[intervention.geography][intervention.modifier] =
-                accepts.then_some(intervention.geography);
-            self.set_property(person, current_accepts);
-        }
-    }
 
     fn register_intervention_itinerary_modifier(
         &mut self,
@@ -572,52 +533,10 @@ pub trait InterventionContextExt:
     fn remove_intervention_itinerary_modifier(
         &mut self,
         intervention: Intervention,
-    ) -> Result<(), ModelError> {
-        match (intervention.modifier, intervention.geography) {
-            (Modifier::SchoolClosure, Geography::State(state_code)) => {
-                self.remove_itinerary_modifier(AcceptsSchoolClosureState(Some(Geography::State(
-                    state_code,
-                ))));
-            }
-            (Modifier::SchoolClosure, Geography::County(fips_code)) => {
-                self.remove_itinerary_modifier(AcceptsSchoolClosureCounty(Some(
-                    Geography::County(fips_code),
-                )));
-            }
-            (Modifier::WorkplaceMobilityReduction, Geography::State(state_code)) => {
-                self.remove_itinerary_modifier(AcceptsWorkMobilityState(Some(Geography::State(
-                    state_code,
-                ))));
-            }
-            (Modifier::WorkplaceMobilityReduction, Geography::County(fips_code)) => {
-                self.remove_itinerary_modifier(AcceptsWorkMobilityCounty(Some(Geography::County(
-                    fips_code,
-                ))));
-            }
-            (Modifier::CommunityMobilityReduction, Geography::State(state_code)) => {
-                self.remove_itinerary_modifier(AcceptsCommunityMobilityState(Some(
-                    Geography::State(state_code),
-                )));
-            }
-            (Modifier::CommunityMobilityReduction, Geography::County(fips_code)) => {
-                self.remove_itinerary_modifier(AcceptsCommunityMobilityCounty(Some(
-                    Geography::County(fips_code),
-                )));
-            }
-            (Modifier::MaskMandate, Geography::State(state_code)) => {
-                self.remove_transmission_modifier(AcceptsMaskMandateState(Some(Geography::State(
-                    state_code,
-                ))));
-            }
-            (Modifier::MaskMandate, Geography::County(fips_code)) => {
-                self.remove_transmission_modifier(AcceptsMaskMandateCounty(Some(
-                    Geography::County(fips_code),
-                )));
-            }
-        }
-        Ok(())
-    }
+    ) -> Result<(), ModelError>;
 
+    fn set_accepts_intervention(&mut self, intervention: Intervention);
+    
     fn is_intervention_active(&self, modifier: Modifier, geography: Geography) -> bool {
         let data = self.get_data(InterventionDataPlugin);
         data.is_intervention_active(modifier, geography)
@@ -678,7 +597,29 @@ pub trait InterventionContextExt:
         }
     }
 }
-impl InterventionContextExt for Context {}
+impl InterventionContextExt for Context {
+    fn remove_intervention_itinerary_modifier(
+        &mut self,
+        intervention: Intervention,
+    ) -> Result<(), ModelError> {
+        intervention.modifier.kind().remove(self, intervention.geography);
+        Ok(())
+    }
+    fn set_accepts_intervention(&mut self, intervention: Intervention)  {
+        // Not including the geography in the registration person property could lead to
+        // not handling overriding itinerary modifiers correctly.
+        let people: Vec<PersonId> = intervention.modifier.kind().affected_people(self, intervention.geography);
+        for person in people {
+            let accepts = self.sample_bool(InterventionRng, intervention.acceptance_probability);
+            let mut current_accepts = self.get_property::<Person, AcceptsIntervention>(person);
+            // Overwrite rather than only set, so a repeated activation resamples instead of
+            // compounding acceptance from earlier ones.
+            current_accepts.0[intervention.geography][intervention.modifier] =
+                accepts.then_some(intervention.geography);
+            self.set_property(person, current_accepts);
+        }
+    }
+}
 
 fn create_intervention_acceptance_function(intervention: Intervention) -> AcceptanceFunction {
     Box::new(move |context, _person| match intervention.geography {

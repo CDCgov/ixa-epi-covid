@@ -20,6 +20,7 @@ pub mod settings;
 pub mod symptom_status_manager;
 pub mod transmission_modifier_manager;
 pub mod triggers;
+pub mod modifiers;
 
 pub use model::initialize_model;
 pub use parameters::ContextParametersExt;
