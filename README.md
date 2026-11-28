@@ -24,12 +24,12 @@ cargo run -- -c input/input.json -o output
 
 ### Synthetic Population
 
-The model requires a compatible synthetic population CSV in the person-record format supported by `pop_reader`. A small test file is included at `input/people_test.csv`. To generate larger populations, first install R dependencies and set up a [Census Bureau API key](https://api.census.gov/data/key_signup.html) in `.env` as `CENSUS_API_KEY`:
+The model requires a compatible synthetic population CSV in the person-record format supported by `pop_reader`. A small test file is included at `input/people_test.csv`. To generate larger populations, first install the Python dependencies and set up a [Census Bureau API key](https://api.census.gov/data/key_signup.html) in `.env` as `CENSUS_API_KEY`:
 
 ```bash
-make setup-r
+make uv-sync
 make synthetic-population             # default: WY, 1000 people
-make synthetic-population STATE=NY N=50000  # custom state and size
+make synthetic-population STATE=NY SIZE=50000  # custom state and size
 ```
 
 ### Make Targets
@@ -39,9 +39,9 @@ make synthetic-population STATE=NY N=50000  # custom state and size
 | `make run` | Run the model with default config |
 | `make run-1m` | Generate a 1M WY population and run the model with it |
 | `make run-10m` | Generate a 10M WY population and run the model with it |
-| `make synthetic-population` | Generate a synthetic population (configurable via `STATE` and `N`) |
+| `make synthetic-population` | Generate a synthetic population (configurable via `STATE` and `SIZE`) |
 | `make profile` | Profile the model with [samply](https://github.com/mstange/samply) (configurable, see below) |
-| `make setup-r` | Install required R packages |
+| `make uv-sync` | Install the Python dependencies used by the synthetic population generator and scripts |
 
 You can also override the population file directly via CLI with `--synth-population`:
 
