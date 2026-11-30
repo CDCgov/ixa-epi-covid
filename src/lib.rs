@@ -8,6 +8,7 @@ pub mod intervention_manager;
 pub mod itinerary_manager;
 pub mod itinerary_modifiers;
 pub mod model;
+pub mod modifiers;
 pub mod natural_history_parameter_manager;
 pub mod parameters;
 pub mod pop_reader;
@@ -20,7 +21,6 @@ pub mod settings;
 pub mod symptom_status_manager;
 pub mod transmission_modifier_manager;
 pub mod triggers;
-pub mod modifiers;
 
 pub use model::initialize_model;
 pub use parameters::ContextParametersExt;

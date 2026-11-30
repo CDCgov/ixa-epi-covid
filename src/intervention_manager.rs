@@ -1,14 +1,10 @@
-use std::{
-    ops::{Index, IndexMut},
-};
+use std::ops::{Index, IndexMut};
 
 use crate::{
     ContextParametersExt, Params,
     error::ModelError,
     geography::{GEOGRAPHY_COUNT, Geography, GeographyDiscriminants},
-    itinerary_modifiers::{
-        AcceptanceFunction, 
-    },
+    itinerary_modifiers::AcceptanceFunction,
     pop_reader::{FIPSCode, states::USState},
     settings::{ContextSettingExt, Itinerary, Person, PersonId, SETTING_COUNT, SettingCategory},
     transmission_modifier_manager::{ContextTransmissionModifierExt, ScalarTransmissionModifier},
@@ -433,37 +429,41 @@ pub trait InterventionContextExt:
         });
     }
 
-
     fn register_intervention_itinerary_modifier(
         &mut self,
         intervention: Intervention,
     ) -> Result<(), ModelError>;
-    
+
     fn remove_intervention_itinerary_modifier(
         &mut self,
         intervention: Intervention,
     ) -> Result<(), ModelError>;
 
     fn set_accepts_intervention(&mut self, intervention: Intervention);
-    
+
     fn is_intervention_active(&self, modifier: Modifier, geography: Geography) -> bool {
         let data = self.get_data(InterventionDataPlugin);
         data.is_intervention_active(modifier, geography)
     }
-
 }
 impl InterventionContextExt for Context {
     fn remove_intervention_itinerary_modifier(
         &mut self,
         intervention: Intervention,
     ) -> Result<(), ModelError> {
-        intervention.modifier.kind().remove(self, intervention.geography);
+        intervention
+            .modifier
+            .kind()
+            .remove(self, intervention.geography);
         Ok(())
     }
-    fn set_accepts_intervention(&mut self, intervention: Intervention)  {
+    fn set_accepts_intervention(&mut self, intervention: Intervention) {
         // Not including the geography in the registration person property could lead to
         // not handling overriding itinerary modifiers correctly.
-        let people: Vec<PersonId> = intervention.modifier.kind().affected_people(self, intervention.geography);
+        let people: Vec<PersonId> = intervention
+            .modifier
+            .kind()
+            .affected_people(self, intervention.geography);
         for person in people {
             let accepts = self.sample_bool(InterventionRng, intervention.acceptance_probability);
             let mut current_accepts = self.get_property::<Person, AcceptsIntervention>(person);
@@ -474,13 +474,16 @@ impl InterventionContextExt for Context {
             self.set_property(person, current_accepts);
         }
     }
-    
+
     fn register_intervention_itinerary_modifier(
         &mut self,
         intervention: Intervention,
     ) -> Result<(), ModelError> {
         let acceptance = create_intervention_acceptance_function(intervention);
-        intervention.modifier.kind().register(self, intervention.geography, acceptance);
+        intervention
+            .modifier
+            .kind()
+            .register(self, intervention.geography, acceptance);
         Ok(())
     }
 }
