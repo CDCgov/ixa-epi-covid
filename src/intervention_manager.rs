@@ -196,34 +196,6 @@ impl_derived_property!(
 );
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsIsolationGuidanceState(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsIsolationGuidanceState,
-    Person,
-    [AcceptsIntervention, HomeState],
-    [],
-    |accepts, home_state| {
-        AcceptsIsolationGuidanceState(
-            accepts.0[GeographyDiscriminants::State][Modifier::IsolationGuidance],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsIsolationGuidanceCounty(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsIsolationGuidanceCounty,
-    Person,
-    [AcceptsIntervention, HomeCounty],
-    [],
-    |accepts, home_county| {
-        AcceptsIsolationGuidanceCounty(
-            accepts.0[GeographyDiscriminants::County][Modifier::IsolationGuidance],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
 pub struct AcceptsAndIsolatesState(pub Option<Geography>);
 impl_derived_property!(
     AcceptsAndIsolatesState,
@@ -1098,8 +1070,8 @@ mod test {
                 (
                     Modifier::MaskMandate,
                     InterventionModifierSpecification::Transmission {
-                        infectiousness_multiplier: 0.9,
-                        susceptibility_multiplier: 0.9,
+                        infectiousness_multiplier: 0.5,
+                        susceptibility_multiplier: 0.5,
                         settings: vec![
                             SettingCategory::Work,
                             SettingCategory::School,
@@ -1333,7 +1305,7 @@ mod test {
         });
         context.add_plan(1.5, move |context| {
             let transmission = context.get_relative_total_transmission(p1, SettingCategory::School);
-            assert_eq!(transmission, 0.9);
+            assert_eq!(transmission, 0.5);
         });
         context.add_plan(2.5, move |context| {
             let transmission = context.get_relative_total_transmission(p1, SettingCategory::School);
@@ -1700,7 +1672,7 @@ mod test {
                 context.get_relative_total_transmission(p1, SettingCategory::Community);
             let transmission2 =
                 context.get_relative_total_transmission(p2, SettingCategory::Community);
-            assert_eq!(transmission1, 0.9);
+            assert_eq!(transmission1, 0.5);
             assert_eq!(transmission2, 1.0);
         });
         context.add_plan(3.0, move |context| {
@@ -1911,8 +1883,8 @@ mod test {
                 context.get_relative_total_transmission(p1, SettingCategory::Community);
             let transmission2 =
                 context.get_relative_total_transmission(p2, SettingCategory::Community);
-            assert_eq!(transmission1, 0.9);
-            assert_eq!(transmission2, 0.9);
+            assert_eq!(transmission1, 0.5);
+            assert_eq!(transmission2, 0.5);
         });
 
         context.add_plan(2.0, move |context| {
@@ -1944,9 +1916,9 @@ mod test {
             let transmission2_community =
                 context.get_relative_total_transmission(p2, SettingCategory::Community);
             assert_eq!(transmission1_home, 0.9);
-            assert_eq!(transmission1_community, 0.9);
+            assert_eq!(transmission1_community, 0.5);
             assert_eq!(transmission2_home, 1.0);
-            assert_eq!(transmission2_community, 0.9);
+            assert_eq!(transmission2_community, 0.5);
         });
 
         context.add_plan(5.0, move |context| {
@@ -1970,7 +1942,7 @@ mod test {
 
         context.add_plan(9.5, move |context| {
             // p1 will have exited isolation guidance and the mask mandate will not
-            // be observable because they are recovered
+            // have an effect on their relative transmission because they are recovered
             // p2 will still only be impacted by the mask mandate
             let itinerary1 = context.get_itinerary(p1);
             let itinerary2 = context.get_itinerary(p2);
@@ -1987,7 +1959,7 @@ mod test {
             assert_eq!(transmission1_home, 1.0);
             assert_eq!(transmission1_community, 1.0);
             assert_eq!(transmission2_home, 1.0);
-            assert_eq!(transmission2_community, 0.9);
+            assert_eq!(transmission2_community, 0.5);
         });
 
         context.add_plan(12.0, move |context| {

@@ -40,6 +40,10 @@ pub trait ContextIsolationGuidanceExt: PluginContext + ContextRandomExt {
                 resolved_time,
                 ..
             } => (mild_time, resolved_time),
+            SymptomData::Dead { .. } => {
+                self.set_property(person_id, EligibleForIsolation(false));
+                return Ok(());
+            }
             _ => {
                 return Err(ModelError::ModelError(
                     "Expected resolved symptom data".to_string(),
@@ -47,12 +51,10 @@ pub trait ContextIsolationGuidanceExt: PluginContext + ContextRandomExt {
             }
         };
 
-        let symptom_duration = symptom_resolution - symptom_onset;
-        let isolation_end_time = symptom_resolution
-            + f64::max(
-                time_based_isolation_guidance.minimum_isolation_duration - symptom_duration,
-                time_based_isolation_guidance.post_symptoms_isolation_duration,
-            );
+        let isolation_end_time = f64::max(
+            symptom_onset + time_based_isolation_guidance.minimum_isolation_duration,
+            symptom_resolution + time_based_isolation_guidance.post_symptoms_isolation_duration,
+        );
         self.add_plan(isolation_end_time, move |context| {
             context.set_property(person_id, EligibleForIsolation(false));
         });
@@ -155,8 +157,8 @@ mod test {
                 (
                     Modifier::MaskMandate,
                     InterventionModifierSpecification::Transmission {
-                        infectiousness_multiplier: 0.9,
-                        susceptibility_multiplier: 0.9,
+                        infectiousness_multiplier: 0.5,
+                        susceptibility_multiplier: 0.5,
                         settings: vec![
                             SettingCategory::Home,
                             SettingCategory::Work,
@@ -341,6 +343,127 @@ mod test {
                     severe_time: None,
                     critical_time: None,
                     resolved_time: 10.0,
+                },
+            );
+        });
+        context.execute();
+
+        // Check that the policy ran
+        assert!(*policy_ran_flag.borrow());
+    }
+
+    #[test]
+    fn test_time_based_isolation_guidance_event_sequence_no_isolation() {
+        // 1. Create a new person
+        // 2. Have symptoms start and end before isolation would begin
+        // 3. Assert that the person never becomes eligible for isolation
+
+        let post_symptoms_isolation_duration = 3.0;
+        let minimum_isolation_duration = 7.0;
+        let delay_symptoms_to_isolation = 10.0;
+
+        let mut context = setup(
+            post_symptoms_isolation_duration,
+            minimum_isolation_duration,
+            delay_symptoms_to_isolation,
+        );
+        let p1 = context.add_entity(with!(Person, Age(10))).unwrap();
+        super::init(&mut context).unwrap();
+
+        let isolation_started_flag = Rc::new(RefCell::new(false));
+        let isolation_started_flag_clone = Rc::clone(&isolation_started_flag);
+
+        context.subscribe_to_event::<PropertyChangeEvent<Person, EligibleForIsolation>>(
+            move |_context, event| {
+                println!("{:?}, {:?}", event.entity_id, event.current);
+                if event.current.0 {
+                    *isolation_started_flag_clone.borrow_mut() = true;
+                }
+            },
+        );
+        context.add_plan(1.0, move |context| {
+            context.set_property::<Person, SymptomData>(p1, SymptomData::Mild { mild_time: 1.0 });
+        });
+
+        context.add_plan(3.0, move |context| {
+            context.set_property::<Person, SymptomData>(
+                p1,
+                SymptomData::Resolved {
+                    mild_time: 1.0,
+                    severe_time: None,
+                    critical_time: None,
+                    resolved_time: 3.0,
+                },
+            );
+        });
+        context.execute();
+        // Check that the policy ran
+        assert!(!*isolation_started_flag.borrow());
+    }
+
+    #[test]
+    fn test_time_based_isolation_guidance_event_sequence_dead() {
+        // 1. Create a new person
+        // 2. Keep track of the time of symptom onset and duration
+        // 3. Assert that start of isolation is the same as symptom onset + isolation delay
+        // 4. Assert that the end of isolation is at the time of death
+
+        let post_symptoms_isolation_duration = 3.0;
+        let minimum_isolation_duration = 7.0;
+        let delay_symptoms_to_isolation = 1.0;
+
+        let mut context = setup(
+            post_symptoms_isolation_duration,
+            minimum_isolation_duration,
+            delay_symptoms_to_isolation,
+        );
+        let p1 = context.add_entity(with!(Person, Age(10))).unwrap();
+        super::init(&mut context).unwrap();
+
+        let policy_ran_flag = Rc::new(RefCell::new(false));
+        let policy_ran_flag_clone = Rc::clone(&policy_ran_flag);
+
+        context.subscribe_to_event::<PropertyChangeEvent<Person, EligibleForIsolation>>(
+            move |context, event| {
+                let symptom_data = context.get_property::<Person, SymptomData>(event.entity_id);
+                if event.current.0 {
+                    let symptom_onset = match symptom_data {
+                        SymptomData::Mild { mild_time, .. } => mild_time,
+                        _ => panic!("Unexpected symptom data"),
+                    };
+                    assert_almost_eq!(
+                        symptom_onset + delay_symptoms_to_isolation,
+                        context.get_current_time(),
+                        0.0
+                    );
+                } else {
+                    let (symptom_onset, dead_time) = match symptom_data {
+                        SymptomData::Dead {
+                            mild_time,
+                            dead_time,
+                            ..
+                        } => (mild_time, dead_time),
+                        _ => panic!("Unexpected symptom data"),
+                    };
+
+                    assert_almost_eq!(dead_time, context.get_current_time(), 0.0);
+                    assert!(dead_time >= symptom_onset);
+                    *policy_ran_flag_clone.borrow_mut() = true;
+                }
+            },
+        );
+        context.add_plan(1.0, move |context| {
+            context.set_property::<Person, SymptomData>(p1, SymptomData::Mild { mild_time: 1.0 });
+        });
+
+        context.add_plan(10.0, move |context| {
+            context.set_property::<Person, SymptomData>(
+                p1,
+                SymptomData::Dead {
+                    mild_time: 1.0,
+                    severe_time: 5.0,
+                    critical_time: 7.0,
+                    dead_time: 10.0,
                 },
             );
         });

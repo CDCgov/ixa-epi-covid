@@ -15,6 +15,10 @@ impl_property!(
     default_const = EligibleForIsolation(false)
 );
 
+// This type of isolation guidance requires that people isolate for a "minimum isolation duration" from the time of symptom onset.
+// It also requires that people isolate for a certain duration after symptoms have resolved.
+// Once these two requirements are met, the person can end isolation.
+// We include a delay from symptom onset to starting isolation to account for real-world behavior.
 #[derive(Debug, PartialEq, Clone, Copy, Serialize)]
 pub struct TimeBasedIsolationGuidance {
     // the duration of isolation required after symptoms have resolved
