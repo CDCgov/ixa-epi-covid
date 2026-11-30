@@ -1007,7 +1007,7 @@ mod test {
         itinerary_manager::ContextItineraryModifierExt,
         parameters::{GlobalParams, SettingProperties},
         pop_reader::parser::{parse_fips_home_id, parse_fips_school_id, parse_fips_workplace_id},
-        settings::SettingCode,
+        settings::{SettingCode, is_an_active_member},
         symptom_status_manager::SymptomData,
     };
     use ixa::{ExecutionPhase, HashMap, assert_almost_eq};
@@ -1770,6 +1770,12 @@ mod test {
             let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
             assert_eq!(transmission1, 0.9);
             assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(!is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
         });
         context.add_plan(3.0, move |context| {
             context.set_property::<Person, InfectionData>(
@@ -1798,6 +1804,12 @@ mod test {
             let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
             assert_eq!(transmission1, 1.0);
             assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(!is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
         });
         context.add_plan(8.0, move |context| {
             assert!(!context.get_property::<Person, EligibleForIsolation>(p1).0);
@@ -1809,7 +1821,12 @@ mod test {
             let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
             assert_eq!(transmission1, 1.0);
             assert_eq!(transmission2, 1.0);
-            println!("this ran");
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
         });
         context.execute();
     }
@@ -1945,6 +1962,12 @@ mod test {
             assert_eq!(transmission1_community, 0.5);
             assert_eq!(transmission2_home, 1.0);
             assert_eq!(transmission2_community, 0.5);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(!is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
         });
 
         context.add_plan(5.0, move |context| {
@@ -1986,6 +2009,12 @@ mod test {
             assert_eq!(transmission1_community, 1.0);
             assert_eq!(transmission2_home, 1.0);
             assert_eq!(transmission2_community, 0.5);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
         });
 
         context.add_plan(12.0, move |context| {
@@ -2088,6 +2117,12 @@ mod test {
             let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
             assert_eq!(transmission1, 1.0);
             assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
         });
         context.add_plan(1.5, move |context| {
             // interventions have been activated but only community mobility reduction will have an affect
@@ -2099,6 +2134,12 @@ mod test {
             let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
             assert_eq!(transmission1, 1.0);
             assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(!is_an_active_member(context, p2, community_code));
         });
 
         context.add_plan(2.0, move |context| {
@@ -2126,6 +2167,12 @@ mod test {
             let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
             assert_eq!(transmission1, 0.9);
             assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(!is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(!is_an_active_member(context, p2, community_code));
         });
 
         context.add_plan(5.0, move |context| {
@@ -2159,6 +2206,12 @@ mod test {
             let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
             assert_eq!(transmission1, 1.0);
             assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(!is_an_active_member(context, p2, community_code));
         });
 
         context.add_plan(12.0, move |context| {
@@ -2171,6 +2224,12 @@ mod test {
             let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
             assert_eq!(transmission1, 1.0);
             assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
         });
 
         context.execute();

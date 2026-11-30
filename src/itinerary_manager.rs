@@ -719,4 +719,58 @@ mod test {
         });
         context.execute();
     }
+
+    #[test]
+    fn test_get_itinerary_with_property() {
+        let mut context = setup();
+        let p1 = context.add_entity(with!(Person, Age(11))).unwrap();
+
+        context.set_property(
+            p1,
+            Itinerary {
+                setting_ids: [None, None, None, None],
+                itinerary_ratios: [0.3, 0.0, 0.5, 0.2],
+            },
+        );
+
+        let modifier_one_matrix = [
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.5, 0.0, 0.0, 0.5],
+            [0.0, 0.0, 0.0, 0.0],
+        ];
+        let acceptance: AcceptanceFunction =
+            Box::new(move |context, _person| context.get_current_time() > 5.0);
+        let modifier_one =
+            create_itinerary_transition_matrix(Some(modifier_one_matrix), None, Some(acceptance));
+        context.register_itinerary_modifier(Age(11), modifier_one);
+
+        let modifier_two_matrix = [
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+        ];
+        let acceptance_two: AcceptanceFunction = Box::new(move |context, _person| {
+            context.get_current_time() < 10.0 && context.get_current_time() > 7.0
+        });
+        let modifier_two = create_itinerary_transition_matrix(
+            Some(modifier_two_matrix),
+            None,
+            Some(acceptance_two),
+        );
+        context.register_itinerary_modifier(InfectionStatus::Infectious, modifier_two);
+
+        context.add_plan(6.0, move |context| {
+            assert_eq!(context.get_itinerary(p1), [0.55, 0.0, 0.0, 0.45]);
+        });
+        context.add_plan(8.0, move |context| {
+            assert_eq!(context.get_itinerary(p1), [0.55, 0.0, 0.0, 0.45]);
+            assert_eq!(
+                context.get_itinerary_with_property(p1, InfectionStatus::Infectious),
+                [1.0, 0.0, 0.0, 0.0]
+            );
+        });
+        context.execute();
+    }
 }

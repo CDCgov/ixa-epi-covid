@@ -733,8 +733,18 @@ pub trait ContextSettingExt:
             .collect()
     }
 }
-
 impl ContextSettingExt for Context {}
+
+// Method used to check setting membership in other modules
+pub fn is_an_active_member(
+    context: &mut Context,
+    person_id: PersonId,
+    setting_id: SettingCode,
+) -> bool {
+    let data = context.get_data(SettingMembershipPlugin);
+    let active_members = data.get_active_members(setting_id);
+    active_members.is_some_and(|members| members.contains(&person_id))
+}
 
 pub fn init(context: &mut Context) -> Result<(), IxaError> {
     context.register_setting_global_properties();
