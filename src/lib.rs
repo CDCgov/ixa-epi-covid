@@ -8,6 +8,7 @@ pub mod intervention_manager;
 pub mod isolation_guidance;
 pub mod itinerary_manager;
 pub mod itinerary_modifiers;
+pub mod mobility;
 pub mod model;
 pub mod natural_history_parameter_manager;
 pub mod parameters;
