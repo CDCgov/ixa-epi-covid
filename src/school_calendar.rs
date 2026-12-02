@@ -90,7 +90,7 @@ pub fn init(context: &mut Context) {
         context.setup_itinerary_modifier(
             Student(true),
             itinerary_modifier,
-            SettingMembershipMethod::NoChange,
+            SettingMembershipMethod::None,
         );
     }
 }

@@ -20,7 +20,7 @@ pub(crate) use crate::{
 pub enum SettingMembershipMethod {
     EventDriven,
     Static,
-    NoChange,
+    None,
 }
 
 pub trait EventListenerStorage: Any {
@@ -48,17 +48,7 @@ struct EventListenerContainer {
     event_listener_map: HashMap<TypeId, Box<dyn EventListenerStorage>>,
 }
 
-#[allow(dead_code)]
 impl EventListenerContainer {
-    fn get_event_listener_storage<P: IndexableProperty<Person>>(
-        &self,
-    ) -> Option<&EventListener<P>> {
-        let type_id = TypeId::of::<P>();
-        self.event_listener_map
-            .get(&type_id)
-            .and_then(|storage| storage.as_any().downcast_ref::<EventListener<P>>())
-    }
-
     fn get_event_listener_storage_mut<P: IndexableProperty<Person>>(
         &mut self,
     ) -> Option<&mut EventListener<P>> {
@@ -574,9 +564,14 @@ pub trait ContextSettingExt:
                 self.handle_setting_membership_removal(person_property);
             }
             SettingMembershipMethod::EventDriven => {
+                // this method handles those that currently have the person property of
+                // interest. Their itineraries will be impacted so we need to remove them.
+                self.handle_setting_membership_removal(person_property);
+                // this method handles those that have the person property of interest
+                // set at some point in the future.
                 self.add_and_store_event_subscription(person_property);
             }
-            SettingMembershipMethod::NoChange => {}
+            SettingMembershipMethod::None => {}
         }
     }
 
@@ -636,7 +631,7 @@ pub trait ContextSettingExt:
                     for setting_id in removals {
                         context.remove_person_from_single_setting(event.entity_id, setting_id);
                     }
-                } else {
+                } else if event.previous == person_property {
                     let additions = context.determine_setting_membership_addition_event_driven(
                         event.entity_id,
                         person_property,
@@ -654,8 +649,13 @@ pub trait ContextSettingExt:
     where
         P: IndexableProperty<Person>,
     {
-        self.get_data_mut(EventListenerPlugin)
-            .remove_event_listener_ids(person_property);
+        let listener_ids = self
+            .get_data_mut(EventListenerPlugin)
+            .remove_event_listener_ids(person_property)
+            .expect("Attempting to remove event subscription that is not stored in data plugin");
+        for listener_id in listener_ids {
+            self.unsubscribe_from_event(&listener_id);
+        }
     }
 
     fn determine_setting_membership_addition<P>(
@@ -1253,8 +1253,8 @@ mod test {
             .add_event_listener_id(Alive(true), listener_id);
 
         let optional_event_listener = context
-            .get_data(EventListenerPlugin)
-            .get_event_listener_storage::<Alive>();
+            .get_data_mut(EventListenerPlugin)
+            .get_event_listener_storage_mut::<Alive>();
         assert!(optional_event_listener.is_some());
 
         let event_map = &optional_event_listener.unwrap().event_listener_property_map;
@@ -1267,8 +1267,8 @@ mod test {
             .remove_event_listener_ids(Alive(true));
 
         let optional_event_listener_after_removal = context
-            .get_data(EventListenerPlugin)
-            .get_event_listener_storage::<Alive>();
+            .get_data_mut(EventListenerPlugin)
+            .get_event_listener_storage_mut::<Alive>();
         let event_map_after_removal = &optional_event_listener_after_removal
             .unwrap()
             .event_listener_property_map;
@@ -1417,6 +1417,151 @@ mod test {
             assert_eq!(context.get_setting_size(work_id), 2); //  Both p1 and p2 are members of work now
             assert_eq!(context.get_setting_size(school_id), 2); // Both p1 and p2 are members of school now
             assert_eq!(context.get_setting_size(community_id), 2); // Both p1 and p2 are still members of community
+        });
+        context.execute();
+    }
+
+    #[test]
+    fn test_event_driven_membership_with_property_before_registration() {
+        let mut context = setup_test_context(0.0);
+        let p1 = context
+            .add_entity(with!(Person, Age(20), Alive(false)))
+            .unwrap();
+        let home_id = make_home_id(b"160379602000011");
+        let work_id = make_workplace_id(b"1603796020001332");
+        let school_id = make_school_id(b"1603796020001443");
+        let community_id = make_community_id(b"160379602000011");
+        context.add_person_to_settings(
+            p1,
+            Some(home_id),
+            Some(work_id),
+            Some(school_id),
+            Some(community_id),
+        );
+
+        let p2 = context.add_entity(with!(Person, Age(21))).unwrap();
+        context.add_person_to_settings(
+            p2,
+            Some(home_id),
+            Some(work_id),
+            Some(school_id),
+            Some(community_id),
+        );
+
+        let weekend_matrix = [
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+        ];
+
+        let weekend_modifier = create_itinerary_transition_matrix(Some(weekend_matrix), None, None);
+
+        context.setup_itinerary_modifier(
+            Alive(false),
+            weekend_modifier,
+            SettingMembershipMethod::EventDriven,
+        );
+
+        let active_settings = context.get_settings_for_person(p1).unwrap();
+        assert_eq!(active_settings.len(), 2); // Two settings should be active initially
+        assert_eq!(context.get_setting_size(home_id), 2); // Both p1 and p2 are still members of home
+        assert_eq!(context.get_setting_size(work_id), 1); //  Only p2 is a member of work now
+        assert_eq!(context.get_setting_size(school_id), 1); // Only p2 is a member of school now
+        assert_eq!(context.get_setting_size(community_id), 2); // Both p1 and p2 are still members of community
+
+        context.add_plan(1.0, move |context| {
+            context.set_property(p1, Alive(true));
+        });
+        context.add_plan(1.0, move |context| {
+            let active_settings = context.get_settings_for_person(p1).unwrap();
+            assert_eq!(active_settings.len(), 4); // All four settings should be active
+            assert_eq!(context.get_setting_size(home_id), 2); // Both p1 and p2 are still members of home
+            assert_eq!(context.get_setting_size(work_id), 2); // Both p1 and p2 are members of work now
+            assert_eq!(context.get_setting_size(school_id), 2); // Both p1 and p2 are members of school now
+            assert_eq!(context.get_setting_size(community_id), 2); // Both p1 and p2 are still members of community
+        });
+
+        context.add_plan(2.0, move |context| {
+            context.remove_itinerary_modifier(Alive(false), SettingMembershipMethod::EventDriven);
+        });
+        context.add_plan(2.0, move |context| {
+            let active_settings = context.get_settings_for_person(p1).unwrap();
+            assert_eq!(active_settings.len(), 4); // All settings should be active again
+            assert_eq!(context.get_setting_size(home_id), 2); // Both p1 and p2 are still members of home
+            assert_eq!(context.get_setting_size(work_id), 2); //  Both p1 and p2 are members of work now
+            assert_eq!(context.get_setting_size(school_id), 2); // Both p1 and p2 are members of school now
+            assert_eq!(context.get_setting_size(community_id), 2); // Both p1 and p2 are still members of community
+        });
+        context.execute();
+    }
+
+    #[test]
+    fn test_no_membership_change_after_event_subscription_deletion() {
+        let mut context = setup_test_context(0.0);
+        let p1 = context.add_entity(with!(Person, Age(20))).unwrap();
+        let home_id = make_home_id(b"160379602000011");
+        let work_id = make_workplace_id(b"1603796020001332");
+        let school_id = make_school_id(b"1603796020001443");
+        let community_id = make_community_id(b"160379602000011");
+        context.add_person_to_settings(
+            p1,
+            Some(home_id),
+            Some(work_id),
+            Some(school_id),
+            Some(community_id),
+        );
+
+        let weekend_matrix = [
+            [0.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+        ];
+
+        let weekend_modifier = create_itinerary_transition_matrix(Some(weekend_matrix), None, None);
+
+        context.setup_itinerary_modifier(
+            Alive(false),
+            weekend_modifier,
+            SettingMembershipMethod::EventDriven,
+        );
+
+        let active_settings = context.get_settings_for_person(p1).unwrap();
+        assert_eq!(active_settings.len(), 4); // All four settings should  should be active
+        assert_eq!(context.get_setting_size(home_id), 1);
+        assert_eq!(context.get_setting_size(work_id), 1);
+        assert_eq!(context.get_setting_size(school_id), 1);
+        assert_eq!(context.get_setting_size(community_id), 1);
+
+        context.add_plan(1.0, move |context| {
+            context.set_property(p1, Alive(false));
+        });
+        context.add_plan(1.0, move |context| {
+            let active_settings = context.get_settings_for_person(p1).unwrap();
+            assert_eq!(active_settings.len(), 2); // Only two settings should be active
+            assert_eq!(context.get_setting_size(home_id), 1); // They stay in home
+            assert_eq!(context.get_setting_size(work_id), 0); //  They are removed from work now
+            assert_eq!(context.get_setting_size(school_id), 0); // They are removed from school now
+            assert_eq!(context.get_setting_size(community_id), 1); // They stay in community
+        });
+        context.add_plan(1.0, move |context| {
+            context.set_property(p1, Alive(true));
+        });
+
+        context.add_plan(2.0, move |context| {
+            context.remove_itinerary_modifier(Alive(false), SettingMembershipMethod::EventDriven);
+        });
+        context.add_plan(2.0, move |context| {
+            context.set_property(p1, Alive(false));
+        });
+        context.add_plan(2.0, move |context| {
+            let active_settings = context.get_settings_for_person(p1).unwrap();
+            assert_eq!(active_settings.len(), 4); // All settings should be active again
+            assert_eq!(context.get_setting_size(home_id), 1);
+            assert_eq!(context.get_setting_size(work_id), 1);
+            assert_eq!(context.get_setting_size(school_id), 1);
+            assert_eq!(context.get_setting_size(community_id), 1);
         });
         context.execute();
     }

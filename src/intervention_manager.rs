@@ -261,6 +261,18 @@ impl<T> IndexMut<Modifier> for [T; MODIFIER_COUNT] {
     }
 }
 
+impl Modifier {
+    fn setting_membership_method(&self) -> SettingMembershipMethod {
+        match self {
+            Modifier::SchoolClosure => SettingMembershipMethod::None,
+            Modifier::CommunityMobilityReduction => SettingMembershipMethod::Static,
+            Modifier::WorkplaceMobilityReduction => SettingMembershipMethod::Static,
+            Modifier::IsolationGuidance => SettingMembershipMethod::EventDriven,
+            Modifier::MaskMandate => SettingMembershipMethod::None,
+        }
+    }
+}
+
 pub const MODIFIER_COUNT: usize = Modifier::COUNT;
 
 #[derive(Clone, PartialEq, Debug, Deserialize, Serialize)]
@@ -608,12 +620,12 @@ pub trait InterventionContextExt:
     fn setup_intervention_trigger_event_subscription(&mut self) {
         self.subscribe_to_event(move |context, event: InterventionEvent| {
             if event.active {
+                let data = context.get_data_mut(InterventionDataPlugin);
+                data.activate_intervention(event.intervention);
                 context.set_accepts_intervention(event.intervention);
                 context
                     .register_intervention_itinerary_modifier(event.intervention)
                     .unwrap();
-                let data = context.get_data_mut(InterventionDataPlugin);
-                data.activate_intervention(event.intervention);
             } else {
                 context
                     .remove_intervention_itinerary_modifier(event.intervention)
@@ -683,7 +695,7 @@ pub trait InterventionContextExt:
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    SettingMembershipMethod::NoChange,
+                    SettingMembershipMethod::None,
                 );
             }
             (Modifier::SchoolClosure, Geography::County(fips_code)) => {
@@ -693,7 +705,7 @@ pub trait InterventionContextExt:
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    SettingMembershipMethod::NoChange,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::WorkplaceMobilityReduction, Geography::State(state_code)) => {
@@ -703,7 +715,7 @@ pub trait InterventionContextExt:
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    SettingMembershipMethod::Static,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::WorkplaceMobilityReduction, Geography::County(fips_code)) => {
@@ -713,7 +725,7 @@ pub trait InterventionContextExt:
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    SettingMembershipMethod::Static,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::CommunityMobilityReduction, Geography::State(state_code)) => {
@@ -723,7 +735,7 @@ pub trait InterventionContextExt:
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    SettingMembershipMethod::Static,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::CommunityMobilityReduction, Geography::County(fips_code)) => {
@@ -733,7 +745,7 @@ pub trait InterventionContextExt:
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    SettingMembershipMethod::Static,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::MaskMandate, Geography::State(state_code)) => {
@@ -774,7 +786,7 @@ pub trait InterventionContextExt:
                 self.setup_itinerary_modifier(
                     AcceptsAndIsolatesState(Some(Geography::State(state_code))),
                     *itinerary_modifier,
-                    SettingMembershipMethod::EventDriven,
+                    intervention.modifier.setting_membership_method(),
                 );
                 self.register_transmission_modifier([(
                     AcceptsAndIsolatesState(Some(Geography::State(state_code))),
@@ -800,7 +812,7 @@ pub trait InterventionContextExt:
                 self.setup_itinerary_modifier(
                     AcceptsAndIsolatesCounty(Some(Geography::County(fips_code))),
                     *itinerary_modifier,
-                    SettingMembershipMethod::EventDriven,
+                    intervention.modifier.setting_membership_method(),
                 );
                 self.register_transmission_modifier([(
                     AcceptsAndIsolatesCounty(Some(Geography::County(fips_code))),
@@ -819,37 +831,37 @@ pub trait InterventionContextExt:
             (Modifier::SchoolClosure, Geography::State(state_code)) => {
                 self.remove_itinerary_modifier(
                     AcceptsSchoolClosureState(Some(Geography::State(state_code))),
-                    SettingMembershipMethod::NoChange,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::SchoolClosure, Geography::County(fips_code)) => {
                 self.remove_itinerary_modifier(
                     AcceptsSchoolClosureCounty(Some(Geography::County(fips_code))),
-                    SettingMembershipMethod::NoChange,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::WorkplaceMobilityReduction, Geography::State(state_code)) => {
                 self.remove_itinerary_modifier(
                     AcceptsWorkMobilityState(Some(Geography::State(state_code))),
-                    SettingMembershipMethod::Static,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::WorkplaceMobilityReduction, Geography::County(fips_code)) => {
                 self.remove_itinerary_modifier(
                     AcceptsWorkMobilityCounty(Some(Geography::County(fips_code))),
-                    SettingMembershipMethod::Static,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::CommunityMobilityReduction, Geography::State(state_code)) => {
                 self.remove_itinerary_modifier(
                     AcceptsCommunityMobilityState(Some(Geography::State(state_code))),
-                    SettingMembershipMethod::Static,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::CommunityMobilityReduction, Geography::County(fips_code)) => {
                 self.remove_itinerary_modifier(
                     AcceptsCommunityMobilityCounty(Some(Geography::County(fips_code))),
-                    SettingMembershipMethod::Static,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::MaskMandate, Geography::State(state_code)) => {
@@ -865,7 +877,7 @@ pub trait InterventionContextExt:
             (Modifier::IsolationGuidance, Geography::State(state_code)) => {
                 self.remove_itinerary_modifier(
                     AcceptsAndIsolatesState(Some(Geography::State(state_code))),
-                    SettingMembershipMethod::EventDriven,
+                    intervention.modifier.setting_membership_method(),
                 );
                 self.remove_transmission_modifier(AcceptsAndIsolatesState(Some(Geography::State(
                     state_code,
@@ -874,7 +886,7 @@ pub trait InterventionContextExt:
             (Modifier::IsolationGuidance, Geography::County(fips_code)) => {
                 self.remove_itinerary_modifier(
                     AcceptsAndIsolatesCounty(Some(Geography::County(fips_code))),
-                    SettingMembershipMethod::EventDriven,
+                    intervention.modifier.setting_membership_method(),
                 );
                 self.remove_transmission_modifier(AcceptsAndIsolatesCounty(Some(
                     Geography::County(fips_code),
@@ -1242,26 +1254,50 @@ mod test {
         context.add_plan(0.0, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.3, 0.2, 0.3, 0.2]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
         });
         context.add_plan(1.5, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.6, 0.2, 0.0, 0.2]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
         });
         context.add_plan(2.5, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.3, 0.2, 0.3, 0.2]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
         });
         context.add_plan(3.5, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.5, 0.0, 0.3, 0.2]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(!is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
         });
         context.add_plan(4.5, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.3, 0.2, 0.3, 0.2]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
         });
         context.add_plan(5.5, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.5, 0.2, 0.3, 0.0]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
         });
         context.execute();
     }
@@ -2064,7 +2100,6 @@ mod test {
         let p2 = context.add_entity(with!(Person, Age(10))).unwrap();
         context.setup_intervention_triggers(intervention1);
         context.setup_intervention_triggers(intervention2);
-        context.setup_intervention_trigger_event_subscription();
         context.setup_intervention_trigger_event_subscription();
         context.add_person_to_settings(
             p1,
