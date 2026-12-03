@@ -3,7 +3,7 @@ use std::ops::{Index, IndexMut};
 use crate::{
     ContextParametersExt, Params,
     error::ModelError,
-    geography::{GEOGRAPHY_COUNT, Geography, GeographyDiscriminants},
+    geography::{GEOGRAPHY_COUNT, Geography},
     itinerary_modifiers::AcceptanceFunction,
     pop_reader::{FIPSCode, states::USState},
     settings::{ContextSettingExt, Itinerary, Person, PersonId, SETTING_COUNT, SettingCategory},
@@ -79,86 +79,6 @@ impl_property!(
     AcceptsIntervention,
     Person,
     default_const = AcceptsIntervention([[None; MODIFIER_COUNT]; GEOGRAPHY_COUNT])
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsWorkMobilityState(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsWorkMobilityState,
-    Person,
-    [AcceptsIntervention, WorkState],
-    [],
-    |accepts, work_state| {
-        AcceptsWorkMobilityState(
-            accepts.0[GeographyDiscriminants::State][Modifier::WorkplaceMobilityReduction],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsWorkMobilityCounty(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsWorkMobilityCounty,
-    Person,
-    [AcceptsIntervention, WorkCounty],
-    [],
-    |accepts, work_county| {
-        AcceptsWorkMobilityCounty(
-            accepts.0[GeographyDiscriminants::County][Modifier::WorkplaceMobilityReduction],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsCommunityMobilityState(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsCommunityMobilityState,
-    Person,
-    [AcceptsIntervention, HomeState],
-    [],
-    |accepts, home_state| {
-        AcceptsCommunityMobilityState(
-            accepts.0[GeographyDiscriminants::State][Modifier::CommunityMobilityReduction],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsCommunityMobilityCounty(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsCommunityMobilityCounty,
-    Person,
-    [AcceptsIntervention, HomeCounty],
-    [],
-    |accepts, home_county| {
-        AcceptsCommunityMobilityCounty(
-            accepts.0[GeographyDiscriminants::County][Modifier::CommunityMobilityReduction],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsMaskMandateState(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsMaskMandateState,
-    Person,
-    [AcceptsIntervention, HomeState],
-    [],
-    |accepts, home_state| {
-        AcceptsMaskMandateState(accepts.0[GeographyDiscriminants::State][Modifier::MaskMandate])
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsMaskMandateCounty(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsMaskMandateCounty,
-    Person,
-    [AcceptsIntervention, HomeCounty],
-    [],
-    |accepts, home_county| {
-        AcceptsMaskMandateCounty(accepts.0[GeographyDiscriminants::County][Modifier::MaskMandate])
-    }
 );
 
 #[derive(Copy, Clone, PartialEq, Debug, Deserialize, Serialize, Eq, Hash, EnumCount, EnumIter)]

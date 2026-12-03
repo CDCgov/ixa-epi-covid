@@ -1,18 +1,45 @@
-use ixa::Context;
-
+use ixa::{Context, impl_derived_property};
 use ixa::prelude::*;
+use serde::Serialize;
 
 use crate::{
     ContextParametersExt,
-    geography::Geography,
+    geography::{GeographyDiscriminants, Geography},
     intervention_manager::{
-        AcceptsMaskMandateCounty, AcceptsMaskMandateState, HomeCounty, HomeState, Modifier,
+        AcceptsIntervention, HomeCounty, HomeState, Modifier,
     },
     itinerary_modifiers::AcceptanceFunction,
     modifiers::ModifierKind,
     settings::{ContextSettingExt, Person, PersonId},
     transmission_modifier_manager::ContextTransmissionModifierExt,
 };
+
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub struct AcceptsMaskMandateState(pub Option<Geography>);
+impl_derived_property!(
+    AcceptsMaskMandateState,
+    Person,
+    [AcceptsIntervention, HomeState],
+    [],
+    |accepts, home_state| {
+        AcceptsMaskMandateState(accepts.0[GeographyDiscriminants::State][Modifier::MaskMandate])
+    }
+);
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub struct AcceptsMaskMandateCounty(pub Option<Geography>);
+impl_derived_property!(
+    AcceptsMaskMandateCounty,
+    Person,
+    [AcceptsIntervention, HomeCounty],
+    [],
+    |accepts, home_county| {
+        AcceptsMaskMandateCounty(accepts.0[GeographyDiscriminants::County][Modifier::MaskMandate])
+    }
+);
+
+
 
 pub(crate) struct MaskMandateKind;
 

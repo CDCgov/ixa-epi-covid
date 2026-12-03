@@ -1,17 +1,48 @@
 use ixa::Context;
+use ixa::impl_derived_property;
 use ixa::prelude::*;
+use serde::Serialize;
 
 use crate::{
     ContextParametersExt,
-    geography::Geography,
+    geography::{GeographyDiscriminants, Geography},
     intervention_manager::{
-        AcceptsCommunityMobilityCounty, AcceptsCommunityMobilityState, HomeCounty, HomeState,
+        AcceptsIntervention, HomeCounty, HomeState,
         Modifier,
     },
     itinerary_modifiers::{AcceptanceFunction, create_itinerary_transition_matrix},
     modifiers::ModifierKind,
     settings::{ContextSettingExt, Person, PersonId},
 };
+
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub struct AcceptsCommunityMobilityState(pub Option<Geography>);
+impl_derived_property!(
+    AcceptsCommunityMobilityState,
+    Person,
+    [AcceptsIntervention, HomeState],
+    [],
+    |accepts, home_state| {
+        AcceptsCommunityMobilityState(
+            accepts.0[GeographyDiscriminants::State][Modifier::CommunityMobilityReduction],
+        )
+    }
+);
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub struct AcceptsCommunityMobilityCounty(pub Option<Geography>);
+impl_derived_property!(
+    AcceptsCommunityMobilityCounty,
+    Person,
+    [AcceptsIntervention, HomeCounty],
+    [],
+    |accepts, home_county| {
+        AcceptsCommunityMobilityCounty(
+            accepts.0[GeographyDiscriminants::County][Modifier::CommunityMobilityReduction],
+        )
+    }
+);
 
 pub(crate) struct CommunityMobilityKind;
 
