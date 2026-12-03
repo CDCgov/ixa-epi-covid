@@ -1,16 +1,46 @@
 use ixa::Context;
+use ixa::impl_derived_property;
 use ixa::prelude::*;
+use serde::{Serialize};
 
+use crate::geography::GeographyDiscriminants;
+use crate::intervention_manager::AcceptsIntervention;
 use crate::{
     ContextParametersExt,
     geography::Geography,
     intervention_manager::{
-        AcceptsSchoolClosureCounty, AcceptsSchoolClosureState, Modifier, SchoolCounty, SchoolState,
+         Modifier, SchoolCounty, SchoolState,
     },
     itinerary_modifiers::{AcceptanceFunction, create_itinerary_transition_matrix},
     modifiers::ModifierKind,
     settings::{ContextSettingExt, Person, PersonId},
 };
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub(crate) struct AcceptsSchoolClosureState(pub Option<Geography>);
+impl_derived_property!(
+    AcceptsSchoolClosureState,
+    Person,
+    [AcceptsIntervention],
+    [],
+    |accepts| {
+        AcceptsSchoolClosureState(accepts.0[GeographyDiscriminants::State][Modifier::SchoolClosure])
+    }
+);
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub struct AcceptsSchoolClosureCounty(pub Option<Geography>);
+impl_derived_property!(
+    AcceptsSchoolClosureCounty,
+    Person,
+    [AcceptsIntervention],
+    [],
+    |accepts| {
+        AcceptsSchoolClosureCounty(
+            accepts.0[GeographyDiscriminants::County][Modifier::SchoolClosure],
+        )
+    }
+);
 
 pub(crate) struct SchoolClosureKind;
 

@@ -82,32 +82,6 @@ impl_property!(
 );
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsSchoolClosureState(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsSchoolClosureState,
-    Person,
-    [AcceptsIntervention],
-    [],
-    |accepts| {
-        AcceptsSchoolClosureState(accepts.0[GeographyDiscriminants::State][Modifier::SchoolClosure])
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsSchoolClosureCounty(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsSchoolClosureCounty,
-    Person,
-    [AcceptsIntervention],
-    [],
-    |accepts| {
-        AcceptsSchoolClosureCounty(
-            accepts.0[GeographyDiscriminants::County][Modifier::SchoolClosure],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
 pub struct AcceptsWorkMobilityState(pub Option<Geography>);
 impl_derived_property!(
     AcceptsWorkMobilityState,
