@@ -1565,4 +1565,15 @@ mod test {
         });
         context.execute();
     }
+
+    #[test]
+    #[should_panic(
+        expected = "Attempting to remove event subscription that is not stored in data plugin"
+    )]
+    fn test_listener_remove_twice_error() {
+        let mut context = Context::new();
+        context.add_and_store_event_subscription(Alive(true));
+        context.remove_event_subscription(Alive(true));
+        context.remove_event_subscription(Alive(true));
+    }
 }

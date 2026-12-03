@@ -581,7 +581,9 @@ impl InterventionData {
 
     pub fn deactivate_intervention(&mut self, intervention: Intervention) {
         self.is_active
-            .insert((intervention.modifier, intervention.geography), false);
+            .remove(&(intervention.modifier, intervention.geography))
+            .unwrap_or_else(|| panic!("Attempting to remove intervention that is not active for the given {:?} and {:?}",
+                intervention.modifier, intervention.geography));
     }
 
     pub fn is_intervention_active(&self, modifier: Modifier, geography: Geography) -> bool {
@@ -2271,6 +2273,34 @@ mod test {
             assert!(is_an_active_member(context, p2, community_code));
         });
 
+        context.execute();
+    }
+
+    #[test]
+    #[should_panic(expected = "Attempting to remove intervention that is not active for the given")]
+    fn test_intervention_remove_twice_error() {
+        let home_code = make_home_id(b"16037960200002");
+        let g1 = Geography::State(home_code.0.state().unwrap());
+        let intervention = Intervention {
+            modifier: Modifier::CommunityMobilityReduction,
+            geography: g1,
+            acceptance_probability: 1.0,
+            trigger: CustomTrigger::Time {
+                start_time: 1.0,
+                duration: 10.0,
+            },
+        };
+
+        let mut context = setup();
+        context.setup_intervention_triggers(intervention);
+        context.setup_intervention_trigger_event_subscription();
+        context.add_plan(11.0, move |context| {
+            let intervention_event = InterventionEvent {
+                active: false,
+                intervention,
+            };
+            context.emit_event::<InterventionEvent>(intervention_event);
+        });
         context.execute();
     }
 }
