@@ -13,9 +13,6 @@ API_URL = (
 session = requests.Session()
 session.headers["User-Agent"] = "indiana-mobility-loader"
 
-
-
-
 def filename_date(item):
     name = item["name"].lower().removesuffix(".zip").removesuffix(".csv")
     date_text = name.rsplit("_", 1)[-1]
@@ -43,7 +40,24 @@ def filter_files(files):
 def read_state(source, state: str):
     # Read as strings to preserve identifiers and avoid mixed-type errors.
     df = pl.read_csv(source, infer_schema=False)
-    return df.filter(pl.col("sub_region_1") == state)
+    return df.filter(
+        (pl.col("sub_region_1") == state) & pl.col("sub_region_2").is_null()
+    )
+
+def cast_mobility_columns(df: pl.DataFrame) -> pl.DataFrame:
+    """Convert the date and mobility measurements to Date and Float64."""
+    float_columns = [
+        "retail_and_recreation_percent_change_from_baseline",
+        "grocery_and_pharmacy_percent_change_from_baseline",
+        "parks_percent_change_from_baseline",
+        "transit_stations_percent_change_from_baseline",
+        "workplaces_percent_change_from_baseline",
+        "residential_percent_change_from_baseline",
+    ]
+    return df.with_columns(
+        pl.col("date").str.to_date(format="%Y-%m-%d"),
+        pl.col(float_columns).cast(pl.Float64),
+    )
 
 def load_state(state: str = "Indiana"):
     files = filter_files(list_files(API_URL))
@@ -70,4 +84,5 @@ def load_state(state: str = "Indiana"):
         frames[name] = read_state(BytesIO(response.content), state)
 
     # Combine the filtered results, accommodating different columns.
-    return pl.concat(list(frames.values()), how="diagonal_relaxed") if frames else pl.DataFrame()
+    df = pl.concat(list(frames.values()), how="diagonal_relaxed") if frames else pl.DataFrame()
+    return cast_mobility_columns(df)
