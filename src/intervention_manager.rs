@@ -7,11 +7,17 @@ use crate::{
     ContextParametersExt, Params,
     error::ModelError,
     geography::{GEOGRAPHY_COUNT, Geography, GeographyDiscriminants},
+    isolation_guidance::{
+        EligibleForIsolation, IsolationGuidanceModifiers, TimeBasedIsolationGuidance,
+    },
     itinerary_modifiers::{
         AcceptanceFunction, ItineraryTransitionMatrix, create_itinerary_transition_matrix,
     },
     pop_reader::{FIPSCode, states::USState},
-    settings::{ContextSettingExt, Itinerary, Person, PersonId, SETTING_COUNT, SettingCategory},
+    settings::{
+        ContextSettingExt, Itinerary, Person, PersonId, SETTING_COUNT, SettingCategory,
+        SettingMembershipMethod,
+    },
     transmission_modifier_manager::{ContextTransmissionModifierExt, ScalarTransmissionModifier},
     triggers::{ContextCustomTriggerExt, CustomTrigger},
 };
@@ -78,7 +84,7 @@ impl_derived_property!(HomeCounty, Person, [Itinerary], [], |itinerary| {
     )
 });
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
 pub struct AcceptsIntervention(pub [[Option<Geography>; MODIFIER_COUNT]; GEOGRAPHY_COUNT]);
 impl_property!(
     AcceptsIntervention,
@@ -192,6 +198,46 @@ impl_derived_property!(
     }
 );
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub struct AcceptsAndIsolatesState(pub Option<Geography>);
+impl_derived_property!(
+    AcceptsAndIsolatesState,
+    Person,
+    [AcceptsIntervention, EligibleForIsolation],
+    [],
+    |accepts, isolation_status| {
+        AcceptsAndIsolatesState(
+            if accepts.0[GeographyDiscriminants::State][Modifier::IsolationGuidance].is_some()
+                && isolation_status.0
+            {
+                accepts.0[GeographyDiscriminants::State][Modifier::IsolationGuidance]
+            } else {
+                None
+            },
+        )
+    }
+);
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub struct AcceptsAndIsolatesCounty(pub Option<Geography>);
+impl_derived_property!(
+    AcceptsAndIsolatesCounty,
+    Person,
+    [AcceptsIntervention, EligibleForIsolation],
+    [],
+    |accepts, isolation_status| {
+        AcceptsAndIsolatesCounty(
+            if accepts.0[GeographyDiscriminants::County][Modifier::IsolationGuidance].is_some()
+                && isolation_status.0
+            {
+                accepts.0[GeographyDiscriminants::County][Modifier::IsolationGuidance]
+            } else {
+                None
+            },
+        )
+    }
+);
+
 #[derive(Copy, Clone, PartialEq, Debug, Deserialize, Serialize, Eq, Hash, EnumCount, EnumIter)]
 #[repr(u8)]
 pub enum Modifier {
@@ -199,6 +245,7 @@ pub enum Modifier {
     CommunityMobilityReduction,
     WorkplaceMobilityReduction,
     MaskMandate,
+    IsolationGuidance,
 }
 
 impl<T> Index<Modifier> for [T; MODIFIER_COUNT] {
@@ -211,6 +258,18 @@ impl<T> Index<Modifier> for [T; MODIFIER_COUNT] {
 impl<T> IndexMut<Modifier> for [T; MODIFIER_COUNT] {
     fn index_mut(&mut self, index: Modifier) -> &mut Self::Output {
         &mut self[index as usize]
+    }
+}
+
+impl Modifier {
+    fn setting_membership_method(&self) -> SettingMembershipMethod {
+        match self {
+            Modifier::SchoolClosure => SettingMembershipMethod::None,
+            Modifier::CommunityMobilityReduction => SettingMembershipMethod::Static,
+            Modifier::WorkplaceMobilityReduction => SettingMembershipMethod::Static,
+            Modifier::IsolationGuidance => SettingMembershipMethod::EventDriven,
+            Modifier::MaskMandate => SettingMembershipMethod::None,
+        }
     }
 }
 
@@ -229,6 +288,18 @@ pub enum InterventionModifierSpecification {
         infectiousness_multiplier: f64,
         susceptibility_multiplier: f64,
         settings: Vec<SettingCategory>,
+    },
+    IsolationGuidance {
+        home: Option<[f64; SETTING_COUNT]>,
+        school: Option<[f64; SETTING_COUNT]>,
+        work: Option<[f64; SETTING_COUNT]>,
+        community: Option<[f64; SETTING_COUNT]>,
+        infectiousness_multiplier: f64,
+        susceptibility_multiplier: f64,
+        settings: Vec<SettingCategory>,
+        delay_symptoms_to_isolation: f64,
+        minimum_isolation_duration: f64,
+        post_symptoms_isolation_duration: f64,
     },
 }
 
@@ -270,6 +341,67 @@ impl InterventionModifierSpecification {
                     modifiers[SettingCategory::Community as usize] = *community;
                 }
                 Some(modifiers)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn get_time_based_isolation_guidance_specification(
+        &self,
+    ) -> Option<TimeBasedIsolationGuidance> {
+        match self {
+            InterventionModifierSpecification::IsolationGuidance {
+                delay_symptoms_to_isolation,
+                minimum_isolation_duration,
+                post_symptoms_isolation_duration,
+                ..
+            } => Some(TimeBasedIsolationGuidance {
+                delay_symptoms_to_isolation: *delay_symptoms_to_isolation,
+                minimum_isolation_duration: *minimum_isolation_duration,
+                post_symptoms_isolation_duration: *post_symptoms_isolation_duration,
+            }),
+            _ => None,
+        }
+    }
+    pub fn get_isolation_guidance_modifiers(
+        &self,
+    ) -> Option<(
+        [[f64; SETTING_COUNT]; SETTING_COUNT],
+        ScalarTransmissionModifier,
+    )> {
+        match self {
+            InterventionModifierSpecification::IsolationGuidance {
+                home,
+                school,
+                work,
+                community,
+                infectiousness_multiplier,
+                susceptibility_multiplier,
+                settings,
+                ..
+            } => {
+                let mut modifiers = [[0.0; SETTING_COUNT]; SETTING_COUNT];
+                if let Some(home) = home {
+                    modifiers[SettingCategory::Home as usize] = *home;
+                }
+                if let Some(school) = school {
+                    modifiers[SettingCategory::School as usize] = *school;
+                }
+                if let Some(work) = work {
+                    modifiers[SettingCategory::Work as usize] = *work;
+                }
+                if let Some(community) = community {
+                    modifiers[SettingCategory::Community as usize] = *community;
+                }
+                Some((
+                    modifiers,
+                    ScalarTransmissionModifier {
+                        infectiousness_multiplier: *infectiousness_multiplier,
+                        susceptibility_multiplier: *susceptibility_multiplier,
+                        settings: settings.clone(),
+                        acceptance_function: None,
+                    },
+                ))
             }
             _ => None,
         }
@@ -324,6 +456,71 @@ impl InterventionModifierSpecification {
                 }
                 Ok(())
             }
+            InterventionModifierSpecification::IsolationGuidance {
+                home,
+                school,
+                work,
+                community,
+                infectiousness_multiplier,
+                susceptibility_multiplier,
+                settings,
+                delay_symptoms_to_isolation,
+                minimum_isolation_duration,
+                post_symptoms_isolation_duration,
+                ..
+            } => {
+                let categories = [
+                    (SettingCategory::Home, home),
+                    (SettingCategory::School, school),
+                    (SettingCategory::Work, work),
+                    (SettingCategory::Community, community),
+                ];
+                for (category, modifier) in categories.iter() {
+                    if let Some(values) = modifier {
+                        for &value in values.iter() {
+                            if !(0.0..=1.0).contains(&value) {
+                                return Err(ModelError::ModelError(format!(
+                                    "{:?} modifier values must be between 0 and 1",
+                                    category
+                                )));
+                            }
+                        }
+                    }
+                }
+                if !(0.0..=1.0).contains(infectiousness_multiplier) {
+                    return Err(ModelError::ModelError(
+                        "Infectiousness multiplier must be between 0 and 1".to_string(),
+                    ));
+                }
+                if !(0.0..=1.0).contains(susceptibility_multiplier) {
+                    return Err(ModelError::ModelError(
+                        "Susceptibility multiplier must be between 0 and 1".to_string(),
+                    ));
+                }
+                if settings.is_empty() {
+                    return Err(ModelError::ModelError(
+                        "Settings must not be empty".to_string(),
+                    ));
+                }
+                if *delay_symptoms_to_isolation < 0.0 {
+                    return Err(ModelError::ModelError(
+                        "Delay symptoms to isolation must be greater than or equal to 0"
+                            .to_string(),
+                    ));
+                }
+                if *minimum_isolation_duration < 0.0 {
+                    return Err(ModelError::ModelError(
+                        "Minimum isolation duration must be greater than or equal to 0".to_string(),
+                    ));
+                }
+                if *post_symptoms_isolation_duration < 0.0 {
+                    return Err(ModelError::ModelError(
+                        "Post symptoms isolation duration must be greater than or equal to 0"
+                            .to_string(),
+                    ));
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -335,10 +532,10 @@ pub trait ModifierSpecification {
 
 #[derive(Copy, Clone, PartialEq, Debug, Deserialize, Serialize)]
 pub struct Intervention {
-    modifier: Modifier,
-    geography: Geography,
-    acceptance_probability: f64,
-    trigger: CustomTrigger,
+    pub modifier: Modifier,
+    pub geography: Geography,
+    pub acceptance_probability: f64,
+    pub trigger: CustomTrigger,
 }
 
 impl Intervention {
@@ -384,7 +581,9 @@ impl InterventionData {
 
     pub fn deactivate_intervention(&mut self, intervention: Intervention) {
         self.is_active
-            .insert((intervention.modifier, intervention.geography), false);
+            .remove(&(intervention.modifier, intervention.geography))
+            .unwrap_or_else(|| panic!("Attempting to remove intervention that is not active for the given {:?} and {:?}",
+                intervention.modifier, intervention.geography));
     }
 
     pub fn is_intervention_active(&self, modifier: Modifier, geography: Geography) -> bool {
@@ -423,12 +622,12 @@ pub trait InterventionContextExt:
     fn setup_intervention_trigger_event_subscription(&mut self) {
         self.subscribe_to_event(move |context, event: InterventionEvent| {
             if event.active {
+                let data = context.get_data_mut(InterventionDataPlugin);
+                data.activate_intervention(event.intervention);
                 context.set_accepts_intervention(event.intervention);
                 context
                     .register_intervention_itinerary_modifier(event.intervention)
                     .unwrap();
-                let data = context.get_data_mut(InterventionDataPlugin);
-                data.activate_intervention(event.intervention);
             } else {
                 context
                     .remove_intervention_itinerary_modifier(event.intervention)
@@ -467,6 +666,12 @@ pub trait InterventionContextExt:
             (Geography::County(code), Modifier::MaskMandate) => self
                 .query_result_iterator(with!(Person, HomeCounty(Some(code))))
                 .collect(),
+            (Geography::State(code), Modifier::IsolationGuidance) => self
+                .query_result_iterator(with!(Person, HomeState(Some(code))))
+                .collect(),
+            (Geography::County(code), Modifier::IsolationGuidance) => self
+                .query_result_iterator(with!(Person, HomeCounty(Some(code))))
+                .collect(),
         };
         for person in people {
             let accepts = self.sample_bool(InterventionRng, intervention.acceptance_probability);
@@ -483,27 +688,30 @@ pub trait InterventionContextExt:
         &mut self,
         intervention: Intervention,
     ) -> Result<(), ModelError> {
-        let modifier: Box<dyn ModifierSpecification> =
-            self.get_modifier_specification(intervention);
+        let modifier = self.get_modifier_specification(intervention);
         match (intervention.modifier, intervention.geography) {
             (Modifier::SchoolClosure, Geography::State(state_code)) => {
+                // school closures do not require a setting membership change because everyone leaves
+                // the school and no transmission occurs there during the closure.
                 self.setup_itinerary_modifier(
                     AcceptsSchoolClosureState(Some(Geography::State(state_code))),
                     *modifier
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    false,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::SchoolClosure, Geography::County(fips_code)) => {
+                // school closures do not require a setting membership change because everyone leaves
+                // the school and no transmission occurs there during the closure.
                 self.setup_itinerary_modifier(
                     AcceptsSchoolClosureCounty(Some(Geography::County(fips_code))),
                     *modifier
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    false,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::WorkplaceMobilityReduction, Geography::State(state_code)) => {
@@ -513,7 +721,7 @@ pub trait InterventionContextExt:
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    true,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::WorkplaceMobilityReduction, Geography::County(fips_code)) => {
@@ -523,7 +731,7 @@ pub trait InterventionContextExt:
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    true,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::CommunityMobilityReduction, Geography::State(state_code)) => {
@@ -533,7 +741,7 @@ pub trait InterventionContextExt:
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    true,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::CommunityMobilityReduction, Geography::County(fips_code)) => {
@@ -543,7 +751,7 @@ pub trait InterventionContextExt:
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    true,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::MaskMandate, Geography::State(state_code)) => {
@@ -566,6 +774,58 @@ pub trait InterventionContextExt:
                 )])
                 .unwrap();
             }
+            (Modifier::IsolationGuidance, Geography::State(state_code)) => {
+                let modifier = *modifier
+                    .into_any()
+                    .downcast::<IsolationGuidanceModifiers>()
+                    .expect("expected IsolationGuidanceModifiers");
+                let itinerary_modifier = modifier
+                    .itinerary_modifier
+                    .into_any()
+                    .downcast::<ItineraryTransitionMatrix>()
+                    .expect("expected ItineraryTransitionMatrix");
+                let transmission_modifier = modifier
+                    .transmission_modifier
+                    .into_any()
+                    .downcast::<ScalarTransmissionModifier>()
+                    .expect("expected ScalarTransmissionModifier");
+                self.setup_itinerary_modifier(
+                    AcceptsAndIsolatesState(Some(Geography::State(state_code))),
+                    *itinerary_modifier,
+                    intervention.modifier.setting_membership_method(),
+                );
+                self.register_transmission_modifier([(
+                    AcceptsAndIsolatesState(Some(Geography::State(state_code))),
+                    *transmission_modifier,
+                )])
+                .unwrap();
+            }
+            (Modifier::IsolationGuidance, Geography::County(fips_code)) => {
+                let modifier = *modifier
+                    .into_any()
+                    .downcast::<IsolationGuidanceModifiers>()
+                    .expect("expected IsolationGuidanceModifiers");
+                let itinerary_modifier = modifier
+                    .itinerary_modifier
+                    .into_any()
+                    .downcast::<ItineraryTransitionMatrix>()
+                    .expect("expected ItineraryTransitionMatrix");
+                let transmission_modifier = modifier
+                    .transmission_modifier
+                    .into_any()
+                    .downcast::<ScalarTransmissionModifier>()
+                    .expect("expected ScalarTransmissionModifier");
+                self.setup_itinerary_modifier(
+                    AcceptsAndIsolatesCounty(Some(Geography::County(fips_code))),
+                    *itinerary_modifier,
+                    intervention.modifier.setting_membership_method(),
+                );
+                self.register_transmission_modifier([(
+                    AcceptsAndIsolatesCounty(Some(Geography::County(fips_code))),
+                    *transmission_modifier,
+                )])
+                .unwrap();
+            }
         }
         Ok(())
     }
@@ -575,34 +835,40 @@ pub trait InterventionContextExt:
     ) -> Result<(), ModelError> {
         match (intervention.modifier, intervention.geography) {
             (Modifier::SchoolClosure, Geography::State(state_code)) => {
-                self.remove_itinerary_modifier(AcceptsSchoolClosureState(Some(Geography::State(
-                    state_code,
-                ))));
+                self.remove_itinerary_modifier(
+                    AcceptsSchoolClosureState(Some(Geography::State(state_code))),
+                    intervention.modifier.setting_membership_method(),
+                );
             }
             (Modifier::SchoolClosure, Geography::County(fips_code)) => {
-                self.remove_itinerary_modifier(AcceptsSchoolClosureCounty(Some(
-                    Geography::County(fips_code),
-                )));
+                self.remove_itinerary_modifier(
+                    AcceptsSchoolClosureCounty(Some(Geography::County(fips_code))),
+                    intervention.modifier.setting_membership_method(),
+                );
             }
             (Modifier::WorkplaceMobilityReduction, Geography::State(state_code)) => {
-                self.remove_itinerary_modifier(AcceptsWorkMobilityState(Some(Geography::State(
-                    state_code,
-                ))));
+                self.remove_itinerary_modifier(
+                    AcceptsWorkMobilityState(Some(Geography::State(state_code))),
+                    intervention.modifier.setting_membership_method(),
+                );
             }
             (Modifier::WorkplaceMobilityReduction, Geography::County(fips_code)) => {
-                self.remove_itinerary_modifier(AcceptsWorkMobilityCounty(Some(Geography::County(
-                    fips_code,
-                ))));
+                self.remove_itinerary_modifier(
+                    AcceptsWorkMobilityCounty(Some(Geography::County(fips_code))),
+                    intervention.modifier.setting_membership_method(),
+                );
             }
             (Modifier::CommunityMobilityReduction, Geography::State(state_code)) => {
-                self.remove_itinerary_modifier(AcceptsCommunityMobilityState(Some(
-                    Geography::State(state_code),
-                )));
+                self.remove_itinerary_modifier(
+                    AcceptsCommunityMobilityState(Some(Geography::State(state_code))),
+                    intervention.modifier.setting_membership_method(),
+                );
             }
             (Modifier::CommunityMobilityReduction, Geography::County(fips_code)) => {
-                self.remove_itinerary_modifier(AcceptsCommunityMobilityCounty(Some(
-                    Geography::County(fips_code),
-                )));
+                self.remove_itinerary_modifier(
+                    AcceptsCommunityMobilityCounty(Some(Geography::County(fips_code))),
+                    intervention.modifier.setting_membership_method(),
+                );
             }
             (Modifier::MaskMandate, Geography::State(state_code)) => {
                 self.remove_transmission_modifier(AcceptsMaskMandateState(Some(Geography::State(
@@ -611,6 +877,24 @@ pub trait InterventionContextExt:
             }
             (Modifier::MaskMandate, Geography::County(fips_code)) => {
                 self.remove_transmission_modifier(AcceptsMaskMandateCounty(Some(
+                    Geography::County(fips_code),
+                )));
+            }
+            (Modifier::IsolationGuidance, Geography::State(state_code)) => {
+                self.remove_itinerary_modifier(
+                    AcceptsAndIsolatesState(Some(Geography::State(state_code))),
+                    intervention.modifier.setting_membership_method(),
+                );
+                self.remove_transmission_modifier(AcceptsAndIsolatesState(Some(Geography::State(
+                    state_code,
+                ))));
+            }
+            (Modifier::IsolationGuidance, Geography::County(fips_code)) => {
+                self.remove_itinerary_modifier(
+                    AcceptsAndIsolatesCounty(Some(Geography::County(fips_code))),
+                    intervention.modifier.setting_membership_method(),
+                );
+                self.remove_transmission_modifier(AcceptsAndIsolatesCounty(Some(
                     Geography::County(fips_code),
                 )));
             }
@@ -675,6 +959,29 @@ pub trait InterventionContextExt:
                     )),
                 })
             }
+            Modifier::IsolationGuidance => {
+                let modifiers = modifier_spec
+                    .get_isolation_guidance_modifiers()
+                    .expect("Isolation guidance modifiers incorrectly specified");
+                let itinerary_modifier = create_itinerary_transition_matrix(
+                    Some(modifiers.0),
+                    None,
+                    Some(create_intervention_acceptance_function(intervention)),
+                );
+                let transmission_modifier = ScalarTransmissionModifier {
+                    infectiousness_multiplier: modifiers.1.infectiousness_multiplier,
+                    susceptibility_multiplier: modifiers.1.susceptibility_multiplier,
+                    settings: modifiers.1.settings.clone(),
+                    acceptance_function: Some(create_intervention_acceptance_function(
+                        intervention,
+                    )),
+                };
+                let isolation_guidance = IsolationGuidanceModifiers {
+                    itinerary_modifier: Box::new(itinerary_modifier),
+                    transmission_modifier: Box::new(transmission_modifier),
+                };
+                Box::new(isolation_guidance)
+            }
         }
     }
 }
@@ -714,10 +1021,12 @@ mod test {
     use crate::{
         Age,
         infectiousness_manager::InfectionData,
+        isolation_guidance::time_based_isolation_guidance,
         itinerary_manager::ContextItineraryModifierExt,
         parameters::{GlobalParams, SettingProperties},
-        pop_reader::parser::parse_fips_school_id,
-        settings::SettingCode,
+        pop_reader::parser::{parse_fips_home_id, parse_fips_school_id, parse_fips_workplace_id},
+        settings::{SettingCode, is_an_active_member},
+        symptom_status_manager::SymptomData,
     };
     use ixa::{ExecutionPhase, HashMap, assert_almost_eq};
     use serde_json::json;
@@ -728,13 +1037,13 @@ mod test {
         SettingCode(parse_fips_school_id(school_id).unwrap().1)
     }
     fn make_work_id(work_id: &[u8]) -> SettingCode {
-        SettingCode(parse_fips_school_id(work_id).unwrap().1)
+        SettingCode(parse_fips_workplace_id(work_id).unwrap().1)
     }
     fn make_home_id(home_id: &[u8]) -> SettingCode {
-        SettingCode(parse_fips_school_id(home_id).unwrap().1)
+        SettingCode(parse_fips_home_id(home_id).unwrap().1)
     }
     fn make_community_id(community_id: &[u8]) -> SettingCode {
-        SettingCode(parse_fips_school_id(community_id).unwrap().1)
+        SettingCode(parse_fips_home_id(community_id).unwrap().1).extract_community()
     }
 
     fn setup() -> Context {
@@ -790,14 +1099,28 @@ mod test {
                 (
                     Modifier::MaskMandate,
                     InterventionModifierSpecification::Transmission {
-                        infectiousness_multiplier: 0.9,
-                        susceptibility_multiplier: 0.9,
+                        infectiousness_multiplier: 0.5,
+                        susceptibility_multiplier: 0.5,
                         settings: vec![
-                            SettingCategory::Home,
                             SettingCategory::Work,
                             SettingCategory::School,
                             SettingCategory::Community,
                         ],
+                    },
+                ),
+                (
+                    Modifier::IsolationGuidance,
+                    InterventionModifierSpecification::IsolationGuidance {
+                        home: None,
+                        school: Some([1.0, 0.0, 0.0, 0.0]),
+                        work: Some([1.0, 0.0, 0.0, 0.0]),
+                        community: Some([1.0, 0.0, 0.0, 0.0]),
+                        infectiousness_multiplier: 0.9,
+                        susceptibility_multiplier: 0.9,
+                        settings: vec![SettingCategory::Home],
+                        post_symptoms_isolation_duration: 3.0,
+                        minimum_isolation_duration: 7.0,
+                        delay_symptoms_to_isolation: 1.0,
                     },
                 ),
             ]),
@@ -937,26 +1260,50 @@ mod test {
         context.add_plan(0.0, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.3, 0.2, 0.3, 0.2]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
         });
         context.add_plan(1.5, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.6, 0.2, 0.0, 0.2]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
         });
         context.add_plan(2.5, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.3, 0.2, 0.3, 0.2]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
         });
         context.add_plan(3.5, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.5, 0.0, 0.3, 0.2]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(!is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
         });
         context.add_plan(4.5, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.3, 0.2, 0.3, 0.2]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
         });
         context.add_plan(5.5, move |context| {
             let itinerary = context.get_itinerary(p1);
             assert_eq!(itinerary, [0.5, 0.2, 0.3, 0.0]);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, work_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
         });
         context.execute();
     }
@@ -1011,7 +1358,7 @@ mod test {
         });
         context.add_plan(1.5, move |context| {
             let transmission = context.get_relative_total_transmission(p1, SettingCategory::School);
-            assert_eq!(transmission, 0.9);
+            assert_eq!(transmission, 0.5);
         });
         context.add_plan(2.5, move |context| {
             let transmission = context.get_relative_total_transmission(p1, SettingCategory::School);
@@ -1432,7 +1779,7 @@ mod test {
                 context.get_relative_total_transmission(p1, SettingCategory::Community);
             let transmission2 =
                 context.get_relative_total_transmission(p2, SettingCategory::Community);
-            assert_eq!(transmission1, 0.9);
+            assert_eq!(transmission1, 0.5);
             assert_eq!(transmission2, 1.0);
         });
         context.add_plan(3.0, move |context| {
@@ -1442,6 +1789,571 @@ mod test {
                 context.get_relative_total_transmission(p2, SettingCategory::Community);
             assert_eq!(transmission1, 1.0);
             assert_eq!(transmission2, 1.0);
+        });
+        context.execute();
+    }
+
+    #[test]
+    fn test_isolation_guidance_modifiers() {
+        let school_code = make_school_id(b"16037960200002");
+        let home_code = make_home_id(b"16037960200002");
+        let community_code = home_code.extract_community();
+        let g1 = Geography::State(school_code.0.state().unwrap());
+        let intervention1 = Intervention {
+            modifier: Modifier::IsolationGuidance,
+            geography: g1,
+            acceptance_probability: 1.0,
+            trigger: CustomTrigger::Time {
+                start_time: 1.0,
+                duration: 10.0,
+            },
+        };
+
+        let mut context = setup();
+        let p1 = context.add_entity(with!(Person, Age(10))).unwrap();
+        let p2 = context.add_entity(with!(Person, Age(10))).unwrap();
+        context.setup_intervention_triggers(intervention1);
+        context.setup_intervention_trigger_event_subscription();
+        context.set_property(
+            p1,
+            Itinerary {
+                setting_ids: [
+                    Some(home_code),
+                    None,
+                    Some(school_code),
+                    Some(community_code),
+                ],
+                itinerary_ratios: [0.3, 0.0, 0.5, 0.2],
+            },
+        );
+
+        context.set_property(
+            p2,
+            Itinerary {
+                setting_ids: [
+                    Some(home_code),
+                    None,
+                    Some(school_code),
+                    Some(community_code),
+                ],
+                itinerary_ratios: [0.3, 0.0, 0.5, 0.2],
+            },
+        );
+        time_based_isolation_guidance::init(&mut context).unwrap();
+        context.add_plan(0.0, move |context| {
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [0.3, 0.0, 0.5, 0.2]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+        });
+        context.add_plan(0.25, move |context| {
+            context.set_property::<Person, InfectionData>(
+                p1,
+                InfectionData::Infectious {
+                    infection_time: 0.25,
+                    infected_by: None,
+                    infection_setting_id: None,
+                },
+            );
+            context.set_property::<Person, SymptomData>(p1, SymptomData::Mild { mild_time: 0.25 });
+        });
+        context.add_plan(1.5, move |context| {
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [1.0, 0.0, 0.0, 0.0]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+            let transmission1 = context.get_relative_total_transmission(p1, SettingCategory::Home);
+            let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
+            assert_eq!(transmission1, 0.9);
+            assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(!is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
+        });
+        context.add_plan(3.0, move |context| {
+            context.set_property::<Person, InfectionData>(
+                p1,
+                InfectionData::Recovered {
+                    infection_time: 0.25,
+                    recovery_time: 3.0,
+                },
+            );
+            context.set_property::<Person, SymptomData>(
+                p1,
+                SymptomData::Resolved {
+                    mild_time: 0.25,
+                    severe_time: None,
+                    critical_time: None,
+                    resolved_time: 3.0,
+                },
+            );
+        });
+        context.add_plan(4.0, move |context| {
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [1.0, 0.0, 0.0, 0.0]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+            let transmission1 = context.get_relative_total_transmission(p1, SettingCategory::Home);
+            let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
+            assert_eq!(transmission1, 1.0);
+            assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(!is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
+        });
+        context.add_plan(8.0, move |context| {
+            assert!(!context.get_property::<Person, EligibleForIsolation>(p1).0);
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [0.3, 0.0, 0.5, 0.2]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+            let transmission1 = context.get_relative_total_transmission(p1, SettingCategory::Home);
+            let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
+            assert_eq!(transmission1, 1.0);
+            assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
+        });
+        context.execute();
+    }
+
+    #[test]
+    fn test_isolation_guidance_and_mask_mandate() {
+        let school_code = make_school_id(b"16037960200003");
+        let home_code = make_home_id(b"16037960200002");
+        let community_code = home_code.extract_community();
+        let g1 = Geography::State(home_code.0.state().unwrap());
+        let intervention1 = Intervention {
+            modifier: Modifier::IsolationGuidance,
+            geography: g1,
+            acceptance_probability: 1.0,
+            trigger: CustomTrigger::Time {
+                start_time: 1.0,
+                duration: 10.0,
+            },
+        };
+        let intervention2 = Intervention {
+            modifier: Modifier::MaskMandate,
+            geography: g1,
+            acceptance_probability: 1.0,
+            trigger: CustomTrigger::Time {
+                start_time: 1.0,
+                duration: 10.0,
+            },
+        };
+
+        let mut context = setup();
+        let p1 = context.add_entity(with!(Person, Age(10))).unwrap();
+        let p2 = context.add_entity(with!(Person, Age(10))).unwrap();
+        context.setup_intervention_triggers(intervention1);
+        context.setup_intervention_triggers(intervention2);
+        context.setup_intervention_trigger_event_subscription();
+        context.add_person_to_settings(
+            p1,
+            Some(home_code),
+            None,
+            Some(school_code),
+            Some(community_code),
+        );
+        context.add_person_to_settings(
+            p2,
+            Some(home_code),
+            None,
+            Some(school_code),
+            Some(community_code),
+        );
+        context.set_property(
+            p1,
+            Itinerary {
+                setting_ids: [
+                    Some(home_code),
+                    None,
+                    Some(school_code),
+                    Some(community_code),
+                ],
+                itinerary_ratios: [0.3, 0.0, 0.5, 0.2],
+            },
+        );
+
+        context.set_property(
+            p2,
+            Itinerary {
+                setting_ids: [
+                    Some(home_code),
+                    None,
+                    Some(school_code),
+                    Some(community_code),
+                ],
+                itinerary_ratios: [0.3, 0.0, 0.5, 0.2],
+            },
+        );
+
+        time_based_isolation_guidance::init(&mut context).unwrap();
+        context.add_plan(0.0, move |context| {
+            // no interventions have been activated
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [0.3, 0.0, 0.5, 0.2]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+            let transmission1 =
+                context.get_relative_total_transmission(p1, SettingCategory::Community);
+            let transmission2 =
+                context.get_relative_total_transmission(p2, SettingCategory::Community);
+            assert_eq!(transmission1, 1.0);
+            assert_eq!(transmission2, 1.0);
+        });
+        context.add_plan(1.5, move |context| {
+            // interventions have been activated but only mask mandate will have an affect
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [0.3, 0.0, 0.5, 0.2]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+            let transmission1 =
+                context.get_relative_total_transmission(p1, SettingCategory::Community);
+            let transmission2 =
+                context.get_relative_total_transmission(p2, SettingCategory::Community);
+            assert_eq!(transmission1, 0.5);
+            assert_eq!(transmission2, 0.5);
+        });
+
+        context.add_plan(2.0, move |context| {
+            // person p1 becomes infectious and symptomatic so the isolation will affect them
+            context.set_property::<Person, InfectionData>(
+                p1,
+                InfectionData::Infectious {
+                    infection_time: 2.0,
+                    infected_by: None,
+                    infection_setting_id: None,
+                },
+            );
+            context.set_property::<Person, SymptomData>(p1, SymptomData::Mild { mild_time: 2.0 });
+        });
+
+        context.add_plan(4.0, move |context| {
+            // p1 will now be impacted by the isolation intervention since they are infectious and symptomatic
+            // p2 will still only be impacted by the mask mandate
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [1.0, 0.0, 0.0, 0.0]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+            let transmission1_home =
+                context.get_relative_total_transmission(p1, SettingCategory::Home);
+            let transmission1_community =
+                context.get_relative_total_transmission(p1, SettingCategory::Community);
+            let transmission2_home =
+                context.get_relative_total_transmission(p2, SettingCategory::Home);
+            let transmission2_community =
+                context.get_relative_total_transmission(p2, SettingCategory::Community);
+            assert_eq!(transmission1_home, 0.9);
+            assert_eq!(transmission1_community, 0.5);
+            assert_eq!(transmission2_home, 1.0);
+            assert_eq!(transmission2_community, 0.5);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(!is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
+        });
+
+        context.add_plan(5.0, move |context| {
+            context.set_property::<Person, InfectionData>(
+                p1,
+                InfectionData::Recovered {
+                    infection_time: 2.0,
+                    recovery_time: 5.0,
+                },
+            );
+            context.set_property::<Person, SymptomData>(
+                p1,
+                SymptomData::Resolved {
+                    mild_time: 2.0,
+                    severe_time: None,
+                    critical_time: None,
+                    resolved_time: 5.0,
+                },
+            );
+        });
+
+        context.add_plan(9.5, move |context| {
+            // p1 will have exited isolation guidance and the mask mandate will not
+            // have an effect on their relative transmission because they are recovered
+            // p2 will still only be impacted by the mask mandate
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [0.3, 0.0, 0.5, 0.2]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+            let transmission1_home =
+                context.get_relative_total_transmission(p1, SettingCategory::Home);
+            let transmission1_community =
+                context.get_relative_total_transmission(p1, SettingCategory::Community);
+            let transmission2_home =
+                context.get_relative_total_transmission(p2, SettingCategory::Home);
+            let transmission2_community =
+                context.get_relative_total_transmission(p2, SettingCategory::Community);
+            assert_eq!(transmission1_home, 1.0);
+            assert_eq!(transmission1_community, 1.0);
+            assert_eq!(transmission2_home, 1.0);
+            assert_eq!(transmission2_community, 0.5);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
+        });
+
+        context.add_plan(12.0, move |context| {
+            // no interventions apply
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [0.3, 0.0, 0.5, 0.2]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+            let transmission1 =
+                context.get_relative_total_transmission(p1, SettingCategory::Community);
+            let transmission2 =
+                context.get_relative_total_transmission(p2, SettingCategory::Community);
+            assert_eq!(transmission1, 1.0);
+            assert_eq!(transmission2, 1.0);
+        });
+
+        context.execute();
+    }
+
+    #[test]
+    fn test_isolation_guidance_and_community_mobility_reduction() {
+        let school_code = make_school_id(b"16037960200003");
+        let home_code = make_home_id(b"16037960200002");
+        let community_code = home_code.extract_community();
+        let g1 = Geography::State(home_code.0.state().unwrap());
+        let intervention1 = Intervention {
+            modifier: Modifier::IsolationGuidance,
+            geography: g1,
+            acceptance_probability: 1.0,
+            trigger: CustomTrigger::Time {
+                start_time: 1.0,
+                duration: 10.0,
+            },
+        };
+        let intervention2 = Intervention {
+            modifier: Modifier::CommunityMobilityReduction,
+            geography: g1,
+            acceptance_probability: 1.0,
+            trigger: CustomTrigger::Time {
+                start_time: 1.0,
+                duration: 10.0,
+            },
+        };
+
+        let mut context = setup();
+        let p1 = context.add_entity(with!(Person, Age(10))).unwrap();
+        let p2 = context.add_entity(with!(Person, Age(10))).unwrap();
+        context.setup_intervention_triggers(intervention1);
+        context.setup_intervention_triggers(intervention2);
+        context.setup_intervention_trigger_event_subscription();
+        context.add_person_to_settings(
+            p1,
+            Some(home_code),
+            None,
+            Some(school_code),
+            Some(community_code),
+        );
+        context.add_person_to_settings(
+            p2,
+            Some(home_code),
+            None,
+            Some(school_code),
+            Some(community_code),
+        );
+        context.set_property(
+            p1,
+            Itinerary {
+                setting_ids: [
+                    Some(home_code),
+                    None,
+                    Some(school_code),
+                    Some(community_code),
+                ],
+                itinerary_ratios: [0.3, 0.0, 0.5, 0.2],
+            },
+        );
+
+        context.set_property(
+            p2,
+            Itinerary {
+                setting_ids: [
+                    Some(home_code),
+                    None,
+                    Some(school_code),
+                    Some(community_code),
+                ],
+                itinerary_ratios: [0.3, 0.0, 0.5, 0.2],
+            },
+        );
+
+        time_based_isolation_guidance::init(&mut context).unwrap();
+        context.add_plan(0.0, move |context| {
+            // no interventions have been activated
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [0.3, 0.0, 0.5, 0.2]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+            let transmission1 = context.get_relative_total_transmission(p1, SettingCategory::Home);
+            let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
+            assert_eq!(transmission1, 1.0);
+            assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
+        });
+        context.add_plan(1.5, move |context| {
+            // interventions have been activated but only community mobility reduction will have an affect
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [0.5, 0.0, 0.5, 0.0]);
+            assert_eq!(itinerary2, [0.5, 0.0, 0.5, 0.0]);
+            let transmission1 = context.get_relative_total_transmission(p1, SettingCategory::Home);
+            let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
+            assert_eq!(transmission1, 1.0);
+            assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(!is_an_active_member(context, p2, community_code));
+        });
+
+        context.add_plan(2.0, move |context| {
+            // person p1 becomes infectious and symptomatic so the isolation will affect them
+            context.set_property::<Person, InfectionData>(
+                p1,
+                InfectionData::Infectious {
+                    infection_time: 2.0,
+                    infected_by: None,
+                    infection_setting_id: None,
+                },
+            );
+            context.set_property::<Person, SymptomData>(p1, SymptomData::Mild { mild_time: 2.0 });
+        });
+
+        context.add_plan(4.0, move |context| {
+            // p1 will now be impacted by the isolation + community mobility reduction intervention
+            // since they are infectious and symptomatic
+            // p2 will still only be impacted by the community mobility reduction
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [1.0, 0.0, 0.0, 0.0]);
+            assert_eq!(itinerary2, [0.5, 0.0, 0.5, 0.0]);
+            let transmission1 = context.get_relative_total_transmission(p1, SettingCategory::Home);
+            let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
+            assert_eq!(transmission1, 0.9);
+            assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(!is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(!is_an_active_member(context, p2, community_code));
+        });
+
+        context.add_plan(5.0, move |context| {
+            context.set_property::<Person, InfectionData>(
+                p1,
+                InfectionData::Recovered {
+                    infection_time: 2.0,
+                    recovery_time: 5.0,
+                },
+            );
+            context.set_property::<Person, SymptomData>(
+                p1,
+                SymptomData::Resolved {
+                    mild_time: 2.0,
+                    severe_time: None,
+                    critical_time: None,
+                    resolved_time: 5.0,
+                },
+            );
+        });
+
+        context.add_plan(9.5, move |context| {
+            // p1 will have exited isolation guidance and the community mobility reduction will
+            // still apply
+            // p2 will still only be impacted by the community mobility reduction
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [0.5, 0.0, 0.5, 0.0]);
+            assert_eq!(itinerary2, [0.5, 0.0, 0.5, 0.0]);
+            let transmission1 = context.get_relative_total_transmission(p1, SettingCategory::Home);
+            let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
+            assert_eq!(transmission1, 1.0);
+            assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(!is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(!is_an_active_member(context, p2, community_code));
+        });
+
+        context.add_plan(12.0, move |context| {
+            // no interventions apply
+            let itinerary1 = context.get_itinerary(p1);
+            let itinerary2 = context.get_itinerary(p2);
+            assert_eq!(itinerary1, [0.3, 0.0, 0.5, 0.2]);
+            assert_eq!(itinerary2, [0.3, 0.0, 0.5, 0.2]);
+            let transmission1 = context.get_relative_total_transmission(p1, SettingCategory::Home);
+            let transmission2 = context.get_relative_total_transmission(p2, SettingCategory::Home);
+            assert_eq!(transmission1, 1.0);
+            assert_eq!(transmission2, 1.0);
+            assert!(is_an_active_member(context, p1, home_code));
+            assert!(is_an_active_member(context, p1, school_code));
+            assert!(is_an_active_member(context, p1, community_code));
+            assert!(is_an_active_member(context, p2, home_code));
+            assert!(is_an_active_member(context, p2, school_code));
+            assert!(is_an_active_member(context, p2, community_code));
+        });
+
+        context.execute();
+    }
+
+    #[test]
+    #[should_panic(expected = "Attempting to remove intervention that is not active for the given")]
+    fn test_intervention_remove_twice_error() {
+        let home_code = make_home_id(b"16037960200002");
+        let g1 = Geography::State(home_code.0.state().unwrap());
+        let intervention = Intervention {
+            modifier: Modifier::CommunityMobilityReduction,
+            geography: g1,
+            acceptance_probability: 1.0,
+            trigger: CustomTrigger::Time {
+                start_time: 1.0,
+                duration: 10.0,
+            },
+        };
+
+        let mut context = setup();
+        context.setup_intervention_triggers(intervention);
+        context.setup_intervention_trigger_event_subscription();
+        context.add_plan(11.0, move |context| {
+            let intervention_event = InterventionEvent {
+                active: false,
+                intervention,
+            };
+            context.emit_event::<InterventionEvent>(intervention_event);
         });
         context.execute();
     }
