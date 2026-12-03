@@ -689,16 +689,20 @@ pub trait InterventionContextExt:
         let modifier = self.get_modifier_specification(intervention);
         match (intervention.modifier, intervention.geography) {
             (Modifier::SchoolClosure, Geography::State(state_code)) => {
+                // school closures do not require a setting membership change because everyone leaves
+                // the school and no transmission occurs there during the closure.
                 self.setup_itinerary_modifier(
                     AcceptsSchoolClosureState(Some(Geography::State(state_code))),
                     *modifier
                         .into_any()
                         .downcast::<ItineraryTransitionMatrix>()
                         .expect("expected ItineraryTransitionMatrix"),
-                    SettingMembershipMethod::None,
+                    intervention.modifier.setting_membership_method(),
                 );
             }
             (Modifier::SchoolClosure, Geography::County(fips_code)) => {
+                // school closures do not require a setting membership change because everyone leaves
+                // the school and no transmission occurs there during the closure.
                 self.setup_itinerary_modifier(
                     AcceptsSchoolClosureCounty(Some(Geography::County(fips_code))),
                     *modifier
