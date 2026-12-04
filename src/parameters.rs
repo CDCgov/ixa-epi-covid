@@ -6,6 +6,7 @@ use std::{fmt::Debug, path::PathBuf};
 use crate::error::ModelError;
 use crate::infection_importation::ImportCasesFromFile;
 use crate::intervention_manager::{Intervention, InterventionModifierSpecification, Modifier};
+use crate::mobility::MobilityParameters;
 use crate::reports::ReportParams;
 use crate::school_calendar::{SchoolCalendarModifier, SchoolCalendarModifierType};
 use crate::settings::SettingCategory;
@@ -92,6 +93,8 @@ pub struct Params {
     pub settings_properties: HashMap<SettingCategory, SettingProperties>,
     /// ratios used to initialize individuals itineraries by setting type.
     pub itinerary_ratios: HashMap<SettingCategory, f64>,
+    /// Time varying mobility data informed by google mobility data
+    pub mobility: Option<MobilityParameters>,
     /// Vector of modifiers that impacting school itineraries
     pub school_calendar: Vec<SchoolCalendarModifier>,
     /// Parameters defining default itinerary modifiers
@@ -464,6 +467,7 @@ impl Default for Params {
             },
             settings_properties: HashMap::new(),
             itinerary_ratios: HashMap::new(),
+            mobility: None,
             school_calendar: Vec::new(),
             default_modifiers: HashMap::new(),
             interventions: Vec::new(),
