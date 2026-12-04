@@ -7,7 +7,6 @@ use std::{
 use crate::{
     error::ModelError,
     infectiousness_manager::InfectionStatus,
-    intervention_manager::ModifierSpecification,
     itinerary_modifiers::AcceptanceFunction,
     settings::{Person, PersonId, SettingCategory},
 };
@@ -17,15 +16,6 @@ pub struct ScalarTransmissionModifier {
     pub susceptibility_multiplier: f64,
     pub settings: Vec<SettingCategory>,
     pub acceptance_function: Option<AcceptanceFunction>,
-}
-
-impl ModifierSpecification for ScalarTransmissionModifier {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-    fn into_any(self: Box<Self>) -> Box<dyn Any> {
-        self
-    }
 }
 
 struct StoredScalarTransmissionModifier {

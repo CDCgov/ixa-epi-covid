@@ -1,7 +1,4 @@
-use std::{
-    any::Any,
-    ops::{Index, IndexMut},
-};
+use std::ops::{Index, IndexMut};
 
 use crate::{
     ContextParametersExt, Params,
@@ -13,6 +10,8 @@ use crate::{
     itinerary_modifiers::{
         AcceptanceFunction, ItineraryTransitionMatrix, create_itinerary_transition_matrix,
     },
+    geography::{GEOGRAPHY_COUNT, Geography},
+    itinerary_modifiers::AcceptanceFunction,
     pop_reader::{FIPSCode, states::USState},
     settings::{
         ContextSettingExt, Itinerary, Person, PersonId, SETTING_COUNT, SettingCategory,
@@ -90,112 +89,6 @@ impl_property!(
     AcceptsIntervention,
     Person,
     default_const = AcceptsIntervention([[None; MODIFIER_COUNT]; GEOGRAPHY_COUNT])
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsSchoolClosureState(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsSchoolClosureState,
-    Person,
-    [AcceptsIntervention],
-    [],
-    |accepts| {
-        AcceptsSchoolClosureState(accepts.0[GeographyDiscriminants::State][Modifier::SchoolClosure])
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsSchoolClosureCounty(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsSchoolClosureCounty,
-    Person,
-    [AcceptsIntervention],
-    [],
-    |accepts| {
-        AcceptsSchoolClosureCounty(
-            accepts.0[GeographyDiscriminants::County][Modifier::SchoolClosure],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsWorkMobilityState(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsWorkMobilityState,
-    Person,
-    [AcceptsIntervention, WorkState],
-    [],
-    |accepts, work_state| {
-        AcceptsWorkMobilityState(
-            accepts.0[GeographyDiscriminants::State][Modifier::WorkplaceMobilityReduction],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsWorkMobilityCounty(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsWorkMobilityCounty,
-    Person,
-    [AcceptsIntervention, WorkCounty],
-    [],
-    |accepts, work_county| {
-        AcceptsWorkMobilityCounty(
-            accepts.0[GeographyDiscriminants::County][Modifier::WorkplaceMobilityReduction],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsCommunityMobilityState(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsCommunityMobilityState,
-    Person,
-    [AcceptsIntervention, HomeState],
-    [],
-    |accepts, home_state| {
-        AcceptsCommunityMobilityState(
-            accepts.0[GeographyDiscriminants::State][Modifier::CommunityMobilityReduction],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsCommunityMobilityCounty(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsCommunityMobilityCounty,
-    Person,
-    [AcceptsIntervention, HomeCounty],
-    [],
-    |accepts, home_county| {
-        AcceptsCommunityMobilityCounty(
-            accepts.0[GeographyDiscriminants::County][Modifier::CommunityMobilityReduction],
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsMaskMandateState(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsMaskMandateState,
-    Person,
-    [AcceptsIntervention, HomeState],
-    [],
-    |accepts, home_state| {
-        AcceptsMaskMandateState(accepts.0[GeographyDiscriminants::State][Modifier::MaskMandate])
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsMaskMandateCounty(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsMaskMandateCounty,
-    Person,
-    [AcceptsIntervention, HomeCounty],
-    [],
-    |accepts, home_county| {
-        AcceptsMaskMandateCounty(accepts.0[GeographyDiscriminants::County][Modifier::MaskMandate])
-    }
 );
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
@@ -304,7 +197,7 @@ pub enum InterventionModifierSpecification {
 }
 
 impl InterventionModifierSpecification {
-    fn get_transmission_modifier(&self) -> Option<ScalarTransmissionModifier> {
+    pub(crate) fn get_transmission_modifier(&self) -> Option<ScalarTransmissionModifier> {
         match self {
             InterventionModifierSpecification::Transmission {
                 infectiousness_multiplier,
@@ -319,7 +212,7 @@ impl InterventionModifierSpecification {
             _ => None,
         }
     }
-    fn get_itinerary_modifier(&self) -> Option<[[f64; SETTING_COUNT]; SETTING_COUNT]> {
+    pub(crate) fn get_itinerary_modifier(&self) -> Option<[[f64; SETTING_COUNT]; SETTING_COUNT]> {
         match self {
             InterventionModifierSpecification::Itinerary {
                 home,
@@ -525,11 +418,6 @@ impl InterventionModifierSpecification {
     }
 }
 
-pub trait ModifierSpecification {
-    fn as_any(&self) -> &dyn Any;
-    fn into_any(self: Box<Self>) -> Box<dyn Any>;
-}
-
 #[derive(Copy, Clone, PartialEq, Debug, Deserialize, Serialize)]
 pub struct Intervention {
     pub modifier: Modifier,
@@ -638,41 +526,41 @@ pub trait InterventionContextExt:
         });
     }
 
+    fn register_intervention_itinerary_modifier(
+        &mut self,
+        intervention: Intervention,
+    ) -> Result<(), ModelError>;
+
+    fn remove_intervention_itinerary_modifier(
+        &mut self,
+        intervention: Intervention,
+    ) -> Result<(), ModelError>;
+
+    fn set_accepts_intervention(&mut self, intervention: Intervention);
+
+    fn is_intervention_active(&self, modifier: Modifier, geography: Geography) -> bool {
+        let data = self.get_data(InterventionDataPlugin);
+        data.is_intervention_active(modifier, geography)
+    }
+}
+impl InterventionContextExt for Context {
+    fn remove_intervention_itinerary_modifier(
+        &mut self,
+        intervention: Intervention,
+    ) -> Result<(), ModelError> {
+        intervention
+            .modifier
+            .kind()
+            .remove(self, intervention.geography);
+        Ok(())
+    }
     fn set_accepts_intervention(&mut self, intervention: Intervention) {
         // Not including the geography in the registration person property could lead to
         // not handling overriding itinerary modifiers correctly.
-        let people: Vec<PersonId> = match (intervention.geography, intervention.modifier) {
-            (Geography::State(code), Modifier::SchoolClosure) => self
-                .query_result_iterator(with!(Person, SchoolState(Some(code))))
-                .collect(),
-            (Geography::County(code), Modifier::SchoolClosure) => self
-                .query_result_iterator(with!(Person, SchoolCounty(Some(code))))
-                .collect(),
-            (Geography::State(code), Modifier::WorkplaceMobilityReduction) => self
-                .query_result_iterator(with!(Person, WorkState(Some(code))))
-                .collect(),
-            (Geography::County(code), Modifier::WorkplaceMobilityReduction) => self
-                .query_result_iterator(with!(Person, WorkCounty(Some(code))))
-                .collect(),
-            (Geography::State(code), Modifier::CommunityMobilityReduction) => self
-                .query_result_iterator(with!(Person, HomeState(Some(code))))
-                .collect(),
-            (Geography::County(code), Modifier::CommunityMobilityReduction) => self
-                .query_result_iterator(with!(Person, HomeCounty(Some(code))))
-                .collect(),
-            (Geography::State(code), Modifier::MaskMandate) => self
-                .query_result_iterator(with!(Person, HomeState(Some(code))))
-                .collect(),
-            (Geography::County(code), Modifier::MaskMandate) => self
-                .query_result_iterator(with!(Person, HomeCounty(Some(code))))
-                .collect(),
-            (Geography::State(code), Modifier::IsolationGuidance) => self
-                .query_result_iterator(with!(Person, HomeState(Some(code))))
-                .collect(),
-            (Geography::County(code), Modifier::IsolationGuidance) => self
-                .query_result_iterator(with!(Person, HomeCounty(Some(code))))
-                .collect(),
-        };
+        let people: Vec<PersonId> = intervention
+            .modifier
+            .kind()
+            .affected_people(self, intervention.geography);
         for person in people {
             let accepts = self.sample_bool(InterventionRng, intervention.acceptance_probability);
             let mut current_accepts = self.get_property::<Person, AcceptsIntervention>(person);
@@ -688,304 +576,14 @@ pub trait InterventionContextExt:
         &mut self,
         intervention: Intervention,
     ) -> Result<(), ModelError> {
-        let modifier = self.get_modifier_specification(intervention);
-        match (intervention.modifier, intervention.geography) {
-            (Modifier::SchoolClosure, Geography::State(state_code)) => {
-                // school closures do not require a setting membership change because everyone leaves
-                // the school and no transmission occurs there during the closure.
-                self.setup_itinerary_modifier(
-                    AcceptsSchoolClosureState(Some(Geography::State(state_code))),
-                    *modifier
-                        .into_any()
-                        .downcast::<ItineraryTransitionMatrix>()
-                        .expect("expected ItineraryTransitionMatrix"),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::SchoolClosure, Geography::County(fips_code)) => {
-                // school closures do not require a setting membership change because everyone leaves
-                // the school and no transmission occurs there during the closure.
-                self.setup_itinerary_modifier(
-                    AcceptsSchoolClosureCounty(Some(Geography::County(fips_code))),
-                    *modifier
-                        .into_any()
-                        .downcast::<ItineraryTransitionMatrix>()
-                        .expect("expected ItineraryTransitionMatrix"),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::WorkplaceMobilityReduction, Geography::State(state_code)) => {
-                self.setup_itinerary_modifier(
-                    AcceptsWorkMobilityState(Some(Geography::State(state_code))),
-                    *modifier
-                        .into_any()
-                        .downcast::<ItineraryTransitionMatrix>()
-                        .expect("expected ItineraryTransitionMatrix"),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::WorkplaceMobilityReduction, Geography::County(fips_code)) => {
-                self.setup_itinerary_modifier(
-                    AcceptsWorkMobilityCounty(Some(Geography::County(fips_code))),
-                    *modifier
-                        .into_any()
-                        .downcast::<ItineraryTransitionMatrix>()
-                        .expect("expected ItineraryTransitionMatrix"),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::CommunityMobilityReduction, Geography::State(state_code)) => {
-                self.setup_itinerary_modifier(
-                    AcceptsCommunityMobilityState(Some(Geography::State(state_code))),
-                    *modifier
-                        .into_any()
-                        .downcast::<ItineraryTransitionMatrix>()
-                        .expect("expected ItineraryTransitionMatrix"),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::CommunityMobilityReduction, Geography::County(fips_code)) => {
-                self.setup_itinerary_modifier(
-                    AcceptsCommunityMobilityCounty(Some(Geography::County(fips_code))),
-                    *modifier
-                        .into_any()
-                        .downcast::<ItineraryTransitionMatrix>()
-                        .expect("expected ItineraryTransitionMatrix"),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::MaskMandate, Geography::State(state_code)) => {
-                self.register_transmission_modifier([(
-                    AcceptsMaskMandateState(Some(Geography::State(state_code))),
-                    *modifier
-                        .into_any()
-                        .downcast::<ScalarTransmissionModifier>()
-                        .expect("expected ScalarTransmissionModifier"),
-                )])
-                .unwrap();
-            }
-            (Modifier::MaskMandate, Geography::County(fips_code)) => {
-                self.register_transmission_modifier([(
-                    AcceptsMaskMandateCounty(Some(Geography::County(fips_code))),
-                    *modifier
-                        .into_any()
-                        .downcast::<ScalarTransmissionModifier>()
-                        .expect("expected ScalarTransmissionModifier"),
-                )])
-                .unwrap();
-            }
-            (Modifier::IsolationGuidance, Geography::State(state_code)) => {
-                let modifier = *modifier
-                    .into_any()
-                    .downcast::<IsolationGuidanceModifiers>()
-                    .expect("expected IsolationGuidanceModifiers");
-                let itinerary_modifier = modifier
-                    .itinerary_modifier
-                    .into_any()
-                    .downcast::<ItineraryTransitionMatrix>()
-                    .expect("expected ItineraryTransitionMatrix");
-                let transmission_modifier = modifier
-                    .transmission_modifier
-                    .into_any()
-                    .downcast::<ScalarTransmissionModifier>()
-                    .expect("expected ScalarTransmissionModifier");
-                self.setup_itinerary_modifier(
-                    AcceptsAndIsolatesState(Some(Geography::State(state_code))),
-                    *itinerary_modifier,
-                    intervention.modifier.setting_membership_method(),
-                );
-                self.register_transmission_modifier([(
-                    AcceptsAndIsolatesState(Some(Geography::State(state_code))),
-                    *transmission_modifier,
-                )])
-                .unwrap();
-            }
-            (Modifier::IsolationGuidance, Geography::County(fips_code)) => {
-                let modifier = *modifier
-                    .into_any()
-                    .downcast::<IsolationGuidanceModifiers>()
-                    .expect("expected IsolationGuidanceModifiers");
-                let itinerary_modifier = modifier
-                    .itinerary_modifier
-                    .into_any()
-                    .downcast::<ItineraryTransitionMatrix>()
-                    .expect("expected ItineraryTransitionMatrix");
-                let transmission_modifier = modifier
-                    .transmission_modifier
-                    .into_any()
-                    .downcast::<ScalarTransmissionModifier>()
-                    .expect("expected ScalarTransmissionModifier");
-                self.setup_itinerary_modifier(
-                    AcceptsAndIsolatesCounty(Some(Geography::County(fips_code))),
-                    *itinerary_modifier,
-                    intervention.modifier.setting_membership_method(),
-                );
-                self.register_transmission_modifier([(
-                    AcceptsAndIsolatesCounty(Some(Geography::County(fips_code))),
-                    *transmission_modifier,
-                )])
-                .unwrap();
-            }
-        }
+        let acceptance = create_intervention_acceptance_function(intervention);
+        intervention
+            .modifier
+            .kind()
+            .register(self, intervention.geography, acceptance);
         Ok(())
-    }
-    fn remove_intervention_itinerary_modifier(
-        &mut self,
-        intervention: Intervention,
-    ) -> Result<(), ModelError> {
-        match (intervention.modifier, intervention.geography) {
-            (Modifier::SchoolClosure, Geography::State(state_code)) => {
-                self.remove_itinerary_modifier(
-                    AcceptsSchoolClosureState(Some(Geography::State(state_code))),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::SchoolClosure, Geography::County(fips_code)) => {
-                self.remove_itinerary_modifier(
-                    AcceptsSchoolClosureCounty(Some(Geography::County(fips_code))),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::WorkplaceMobilityReduction, Geography::State(state_code)) => {
-                self.remove_itinerary_modifier(
-                    AcceptsWorkMobilityState(Some(Geography::State(state_code))),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::WorkplaceMobilityReduction, Geography::County(fips_code)) => {
-                self.remove_itinerary_modifier(
-                    AcceptsWorkMobilityCounty(Some(Geography::County(fips_code))),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::CommunityMobilityReduction, Geography::State(state_code)) => {
-                self.remove_itinerary_modifier(
-                    AcceptsCommunityMobilityState(Some(Geography::State(state_code))),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::CommunityMobilityReduction, Geography::County(fips_code)) => {
-                self.remove_itinerary_modifier(
-                    AcceptsCommunityMobilityCounty(Some(Geography::County(fips_code))),
-                    intervention.modifier.setting_membership_method(),
-                );
-            }
-            (Modifier::MaskMandate, Geography::State(state_code)) => {
-                self.remove_transmission_modifier(AcceptsMaskMandateState(Some(Geography::State(
-                    state_code,
-                ))));
-            }
-            (Modifier::MaskMandate, Geography::County(fips_code)) => {
-                self.remove_transmission_modifier(AcceptsMaskMandateCounty(Some(
-                    Geography::County(fips_code),
-                )));
-            }
-            (Modifier::IsolationGuidance, Geography::State(state_code)) => {
-                self.remove_itinerary_modifier(
-                    AcceptsAndIsolatesState(Some(Geography::State(state_code))),
-                    intervention.modifier.setting_membership_method(),
-                );
-                self.remove_transmission_modifier(AcceptsAndIsolatesState(Some(Geography::State(
-                    state_code,
-                ))));
-            }
-            (Modifier::IsolationGuidance, Geography::County(fips_code)) => {
-                self.remove_itinerary_modifier(
-                    AcceptsAndIsolatesCounty(Some(Geography::County(fips_code))),
-                    intervention.modifier.setting_membership_method(),
-                );
-                self.remove_transmission_modifier(AcceptsAndIsolatesCounty(Some(
-                    Geography::County(fips_code),
-                )));
-            }
-        }
-        Ok(())
-    }
-
-    fn is_intervention_active(&self, modifier: Modifier, geography: Geography) -> bool {
-        let data = self.get_data(InterventionDataPlugin);
-        data.is_intervention_active(modifier, geography)
-    }
-
-    fn get_modifier_specification(
-        &self,
-        intervention: Intervention,
-    ) -> Box<dyn ModifierSpecification> {
-        let default_modifiers = self.get_params().default_modifiers.clone();
-        let modifier_spec = default_modifiers
-            .get(&intervention.modifier)
-            .expect("Modifier parameters not found");
-        match intervention.modifier {
-            Modifier::SchoolClosure => {
-                let matrix = modifier_spec
-                    .get_itinerary_modifier()
-                    .expect("Itinerary modifiers incorrectly specified");
-                Box::new(create_itinerary_transition_matrix(
-                    None,
-                    Some(matrix),
-                    Some(create_intervention_acceptance_function(intervention)),
-                ))
-            }
-            Modifier::WorkplaceMobilityReduction => {
-                let matrix = modifier_spec
-                    .get_itinerary_modifier()
-                    .expect("Itinerary modifiers incorrectly specified");
-                Box::new(create_itinerary_transition_matrix(
-                    None,
-                    Some(matrix),
-                    Some(create_intervention_acceptance_function(intervention)),
-                ))
-            }
-            Modifier::CommunityMobilityReduction => {
-                let matrix = modifier_spec
-                    .get_itinerary_modifier()
-                    .expect("Itinerary modifiers incorrectly specified");
-                Box::new(create_itinerary_transition_matrix(
-                    Some(matrix),
-                    None,
-                    Some(create_intervention_acceptance_function(intervention)),
-                ))
-            }
-            Modifier::MaskMandate => {
-                let transmission_multipliers = modifier_spec
-                    .get_transmission_modifier()
-                    .expect("Transmission modifiers incorrectly specified");
-                Box::new(ScalarTransmissionModifier {
-                    infectiousness_multiplier: transmission_multipliers.infectiousness_multiplier,
-                    susceptibility_multiplier: transmission_multipliers.susceptibility_multiplier,
-                    settings: transmission_multipliers.settings.clone(),
-                    acceptance_function: Some(create_intervention_acceptance_function(
-                        intervention,
-                    )),
-                })
-            }
-            Modifier::IsolationGuidance => {
-                let modifiers = modifier_spec
-                    .get_isolation_guidance_modifiers()
-                    .expect("Isolation guidance modifiers incorrectly specified");
-                let itinerary_modifier = create_itinerary_transition_matrix(
-                    Some(modifiers.0),
-                    None,
-                    Some(create_intervention_acceptance_function(intervention)),
-                );
-                let transmission_modifier = ScalarTransmissionModifier {
-                    infectiousness_multiplier: modifiers.1.infectiousness_multiplier,
-                    susceptibility_multiplier: modifiers.1.susceptibility_multiplier,
-                    settings: modifiers.1.settings.clone(),
-                    acceptance_function: Some(create_intervention_acceptance_function(
-                        intervention,
-                    )),
-                };
-                let isolation_guidance = IsolationGuidanceModifiers {
-                    itinerary_modifier: Box::new(itinerary_modifier),
-                    transmission_modifier: Box::new(transmission_modifier),
-                };
-                Box::new(isolation_guidance)
-            }
-        }
     }
 }
-impl InterventionContextExt for Context {}
 
 fn create_intervention_acceptance_function(intervention: Intervention) -> AcceptanceFunction {
     Box::new(move |context, _person| match intervention.geography {
