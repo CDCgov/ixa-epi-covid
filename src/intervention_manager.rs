@@ -3,20 +3,11 @@ use std::ops::{Index, IndexMut};
 use crate::{
     ContextParametersExt, Params,
     error::ModelError,
-    geography::{GEOGRAPHY_COUNT, Geography, GeographyDiscriminants},
-    isolation_guidance::{
-        EligibleForIsolation, IsolationGuidanceModifiers, TimeBasedIsolationGuidance,
-    },
-    itinerary_modifiers::{
-        AcceptanceFunction, ItineraryTransitionMatrix, create_itinerary_transition_matrix,
-    },
     geography::{GEOGRAPHY_COUNT, Geography},
+    isolation_guidance::TimeBasedIsolationGuidance,
     itinerary_modifiers::AcceptanceFunction,
     pop_reader::{FIPSCode, states::USState},
-    settings::{
-        ContextSettingExt, Itinerary, Person, PersonId, SETTING_COUNT, SettingCategory,
-        SettingMembershipMethod,
-    },
+    settings::{ContextSettingExt, Itinerary, Person, PersonId, SETTING_COUNT, SettingCategory},
     transmission_modifier_manager::{ContextTransmissionModifierExt, ScalarTransmissionModifier},
     triggers::{ContextCustomTriggerExt, CustomTrigger},
 };
@@ -91,46 +82,6 @@ impl_property!(
     default_const = AcceptsIntervention([[None; MODIFIER_COUNT]; GEOGRAPHY_COUNT])
 );
 
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsAndIsolatesState(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsAndIsolatesState,
-    Person,
-    [AcceptsIntervention, EligibleForIsolation],
-    [],
-    |accepts, isolation_status| {
-        AcceptsAndIsolatesState(
-            if accepts.0[GeographyDiscriminants::State][Modifier::IsolationGuidance].is_some()
-                && isolation_status.0
-            {
-                accepts.0[GeographyDiscriminants::State][Modifier::IsolationGuidance]
-            } else {
-                None
-            },
-        )
-    }
-);
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct AcceptsAndIsolatesCounty(pub Option<Geography>);
-impl_derived_property!(
-    AcceptsAndIsolatesCounty,
-    Person,
-    [AcceptsIntervention, EligibleForIsolation],
-    [],
-    |accepts, isolation_status| {
-        AcceptsAndIsolatesCounty(
-            if accepts.0[GeographyDiscriminants::County][Modifier::IsolationGuidance].is_some()
-                && isolation_status.0
-            {
-                accepts.0[GeographyDiscriminants::County][Modifier::IsolationGuidance]
-            } else {
-                None
-            },
-        )
-    }
-);
-
 #[derive(Copy, Clone, PartialEq, Debug, Deserialize, Serialize, Eq, Hash, EnumCount, EnumIter)]
 #[repr(u8)]
 pub enum Modifier {
@@ -151,18 +102,6 @@ impl<T> Index<Modifier> for [T; MODIFIER_COUNT] {
 impl<T> IndexMut<Modifier> for [T; MODIFIER_COUNT] {
     fn index_mut(&mut self, index: Modifier) -> &mut Self::Output {
         &mut self[index as usize]
-    }
-}
-
-impl Modifier {
-    fn setting_membership_method(&self) -> SettingMembershipMethod {
-        match self {
-            Modifier::SchoolClosure => SettingMembershipMethod::None,
-            Modifier::CommunityMobilityReduction => SettingMembershipMethod::Static,
-            Modifier::WorkplaceMobilityReduction => SettingMembershipMethod::Static,
-            Modifier::IsolationGuidance => SettingMembershipMethod::EventDriven,
-            Modifier::MaskMandate => SettingMembershipMethod::None,
-        }
     }
 }
 
@@ -619,7 +558,7 @@ mod test {
     use crate::{
         Age,
         infectiousness_manager::InfectionData,
-        isolation_guidance::time_based_isolation_guidance,
+        isolation_guidance::{EligibleForIsolation, time_based_isolation_guidance},
         itinerary_manager::ContextItineraryModifierExt,
         parameters::{GlobalParams, SettingProperties},
         pop_reader::parser::{parse_fips_home_id, parse_fips_school_id, parse_fips_workplace_id},

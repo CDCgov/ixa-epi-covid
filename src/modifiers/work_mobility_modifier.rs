@@ -4,12 +4,11 @@ use ixa::impl_derived_property;
 use ixa::prelude::*;
 use serde::Serialize;
 
+use crate::settings::SettingMembershipMethod;
 use crate::{
     ContextParametersExt,
-    geography::{GeographyDiscriminants, Geography},
-    intervention_manager::{
-        AcceptsIntervention, Modifier, WorkCounty, WorkState,
-    },
+    geography::{Geography, GeographyDiscriminants},
+    intervention_manager::{AcceptsIntervention, Modifier, WorkCounty, WorkState},
     itinerary_modifiers::{AcceptanceFunction, create_itinerary_transition_matrix},
     modifiers::ModifierKind,
     settings::{ContextSettingExt, Person, PersonId},
@@ -49,10 +48,16 @@ impl ModifierKind for WorkplaceMobilityKind {
     fn remove(&self, context: &mut Context, geography: Geography) {
         match geography {
             Geography::State(_) => {
-                context.remove_itinerary_modifier(AcceptsWorkMobilityState(Some(geography)));
+                context.remove_itinerary_modifier(
+                    AcceptsWorkMobilityState(Some(geography)),
+                    SettingMembershipMethod::Static,
+                );
             }
             Geography::County(_) => {
-                context.remove_itinerary_modifier(AcceptsWorkMobilityCounty(Some(geography)));
+                context.remove_itinerary_modifier(
+                    AcceptsWorkMobilityCounty(Some(geography)),
+                    SettingMembershipMethod::Static,
+                );
             }
         }
     }
@@ -87,14 +92,14 @@ impl ModifierKind for WorkplaceMobilityKind {
                 context.setup_itinerary_modifier(
                     AcceptsWorkMobilityState(Some(geography)),
                     modifier,
-                    true,
+                    SettingMembershipMethod::Static,
                 );
             }
             Geography::County(_) => {
                 context.setup_itinerary_modifier(
                     AcceptsWorkMobilityCounty(Some(geography)),
                     modifier,
-                    true,
+                    SettingMembershipMethod::Static,
                 );
             }
         }

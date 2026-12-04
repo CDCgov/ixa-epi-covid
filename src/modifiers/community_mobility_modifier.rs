@@ -3,18 +3,15 @@ use ixa::impl_derived_property;
 use ixa::prelude::*;
 use serde::Serialize;
 
+use crate::settings::SettingMembershipMethod;
 use crate::{
     ContextParametersExt,
-    geography::{GeographyDiscriminants, Geography},
-    intervention_manager::{
-        AcceptsIntervention, HomeCounty, HomeState,
-        Modifier,
-    },
+    geography::{Geography, GeographyDiscriminants},
+    intervention_manager::{AcceptsIntervention, HomeCounty, HomeState, Modifier},
     itinerary_modifiers::{AcceptanceFunction, create_itinerary_transition_matrix},
     modifiers::ModifierKind,
     settings::{ContextSettingExt, Person, PersonId},
 };
-
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
 pub struct AcceptsCommunityMobilityState(pub Option<Geography>);
@@ -50,10 +47,16 @@ impl ModifierKind for CommunityMobilityKind {
     fn remove(&self, context: &mut Context, geography: Geography) {
         match geography {
             Geography::State(_) => {
-                context.remove_itinerary_modifier(AcceptsCommunityMobilityState(Some(geography)));
+                context.remove_itinerary_modifier(
+                    AcceptsCommunityMobilityState(Some(geography)),
+                    SettingMembershipMethod::Static,
+                );
             }
             Geography::County(_) => {
-                context.remove_itinerary_modifier(AcceptsCommunityMobilityCounty(Some(geography)));
+                context.remove_itinerary_modifier(
+                    AcceptsCommunityMobilityCounty(Some(geography)),
+                    SettingMembershipMethod::Static,
+                );
             }
         }
     }
@@ -87,14 +90,14 @@ impl ModifierKind for CommunityMobilityKind {
                 context.setup_itinerary_modifier(
                     AcceptsCommunityMobilityState(Some(geography)),
                     modifier,
-                    true,
+                    SettingMembershipMethod::Static,
                 );
             }
             Geography::County(_) => {
                 context.setup_itinerary_modifier(
                     AcceptsCommunityMobilityCounty(Some(geography)),
                     modifier,
-                    true,
+                    SettingMembershipMethod::Static,
                 );
             }
         }

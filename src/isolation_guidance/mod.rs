@@ -1,9 +1,7 @@
-use std::any::Any;
-
 use ixa::prelude::*;
 use serde::Serialize;
 
-use crate::{error::ModelError, intervention_manager::ModifierSpecification, settings::Person};
+use crate::{error::ModelError, settings::Person};
 
 pub mod time_based_isolation_guidance;
 
@@ -28,20 +26,6 @@ pub struct TimeBasedIsolationGuidance {
     // the delay from symptom onset to starting isolation. This is is not a
     // parameter of the guidance itself, but rather a modeling realism consideration
     pub delay_symptoms_to_isolation: f64,
-}
-
-pub struct IsolationGuidanceModifiers {
-    pub itinerary_modifier: Box<dyn ModifierSpecification>,
-    pub transmission_modifier: Box<dyn ModifierSpecification>,
-}
-
-impl ModifierSpecification for IsolationGuidanceModifiers {
-    fn as_any(&self) -> &dyn Any {
-        self
-    }
-    fn into_any(self: Box<Self>) -> Box<dyn Any> {
-        self
-    }
 }
 
 pub fn init(context: &mut Context) -> Result<(), ModelError> {

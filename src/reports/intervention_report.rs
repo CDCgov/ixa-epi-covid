@@ -1,6 +1,6 @@
 use crate::{
     error::ModelError,
-    intervention_manager::{
+    modifiers::{
         AcceptsAndIsolatesCounty, AcceptsAndIsolatesState, AcceptsCommunityMobilityCounty,
         AcceptsCommunityMobilityState, AcceptsMaskMandateCounty, AcceptsMaskMandateState,
         AcceptsSchoolClosureCounty, AcceptsSchoolClosureState, AcceptsWorkMobilityCounty,

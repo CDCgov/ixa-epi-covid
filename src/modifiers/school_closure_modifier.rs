@@ -1,16 +1,15 @@
 use ixa::Context;
 use ixa::impl_derived_property;
 use ixa::prelude::*;
-use serde::{Serialize};
+use serde::Serialize;
 
 use crate::geography::GeographyDiscriminants;
 use crate::intervention_manager::AcceptsIntervention;
+use crate::settings::SettingMembershipMethod;
 use crate::{
     ContextParametersExt,
     geography::Geography,
-    intervention_manager::{
-         Modifier, SchoolCounty, SchoolState,
-    },
+    intervention_manager::{Modifier, SchoolCounty, SchoolState},
     itinerary_modifiers::{AcceptanceFunction, create_itinerary_transition_matrix},
     modifiers::ModifierKind,
     settings::{ContextSettingExt, Person, PersonId},
@@ -48,10 +47,16 @@ impl ModifierKind for SchoolClosureKind {
     fn remove(&self, context: &mut Context, geography: Geography) {
         match geography {
             Geography::State(_) => {
-                context.remove_itinerary_modifier(AcceptsSchoolClosureState(Some(geography)));
+                context.remove_itinerary_modifier(
+                    AcceptsSchoolClosureState(Some(geography)),
+                    SettingMembershipMethod::None,
+                );
             }
             Geography::County(_) => {
-                context.remove_itinerary_modifier(AcceptsSchoolClosureCounty(Some(geography)));
+                context.remove_itinerary_modifier(
+                    AcceptsSchoolClosureCounty(Some(geography)),
+                    SettingMembershipMethod::None,
+                );
             }
         }
     }
@@ -86,14 +91,14 @@ impl ModifierKind for SchoolClosureKind {
                 context.setup_itinerary_modifier(
                     AcceptsSchoolClosureState(Some(geography)),
                     modifier,
-                    false,
+                    SettingMembershipMethod::None,
                 );
             }
             Geography::County(_) => {
                 context.setup_itinerary_modifier(
                     AcceptsSchoolClosureCounty(Some(geography)),
                     modifier,
-                    false,
+                    SettingMembershipMethod::None,
                 );
             }
         }
