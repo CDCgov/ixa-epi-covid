@@ -9,7 +9,7 @@ This package depends on collecting data from MIDAS Network COVID-19 Google Mobil
 
 ## Getting started
 
-To generate mobility for Indiana, run the following command. This will download and cache the latest google mobility dataset and create the dataset for Indiana community and workplace mobility. The cached file and output files will be written to the `input` folder. 
+To generate mobility for Indiana, run the following command. This will download and cache the latest google mobility dataset and create the dataset for Indiana community and workplace mobility. The cached file and output files will be written to the `input` folder.
 
 ```
 uv run python packages/mobility/src/mobility/generate_mobility.py --state Indiana
