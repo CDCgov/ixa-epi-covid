@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import polars as pl
 import pytest
-from mobility.etl import (
+from mobility.load_mobility import (
     cast_mobility_columns,
     filename_date,
     filter_files,
@@ -130,10 +130,10 @@ def test_load_state_selects_latest_dated_file_and_defaults_to_indiana(
     old = file_item("mobility_2020-01-01.csv")
     latest = file_item("mobility_20200215.csv")
     listing = Mock(return_value=iter([latest, file_item("latest.csv"), old]))
-    monkeypatch.setattr("mobility.etl.list_files", listing)
+    monkeypatch.setattr("mobility.load_mobility.list_files", listing)
     download = response(content=csv_bytes())
     get = Mock(return_value=download)
-    monkeypatch.setattr("mobility.etl.session.get", get)
+    monkeypatch.setattr("mobility.load_mobility.session.get", get)
 
     actual = load_state()
 
