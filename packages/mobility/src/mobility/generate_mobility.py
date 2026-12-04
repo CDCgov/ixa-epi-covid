@@ -5,7 +5,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import polars as pl
 
-from .etl import load_state
+from mobility.load_mobility import load_state
 
 COMMUNITY_WEIGHTS = {
     "retail_and_recreation_percent_change_from_baseline": 0.34,
