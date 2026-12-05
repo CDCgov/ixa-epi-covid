@@ -14,7 +14,6 @@ ixa = { git = "https://github.com/CDCgov/ixa.git", branch = "core-epi-itinerary-
 rand_distr = "0.6.0"
 serde = "1.0.217"
 serde_json = "1.0.139"
-tempfile = "3.25.0"
 thiserror = "2.0.18"
 memchr = "2.7.6"
 zip = { version = "9.0" }
@@ -24,6 +23,7 @@ strum = { version = "0.28.0", features = ["derive"] }
 
 [dev-dependencies]
 criterion = { version = "0.8.2", features = ["html_reports"] }
+tempfile = "3.25.0"
 
 [[bench]]
 name = "infection_loop"

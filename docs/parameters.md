@@ -18,6 +18,8 @@ Other parameters, such as report generation and maximum runtime do not affect mo
 - `infectiousness_rate_function.Constant.duration`: The duration of the infectious period
 - `settings_properties.Any.alpha`: The density-dependence scaling factor of the total infection attempt rate for a particular setting. See [transmission](transmission.md) for more details.
 - `itinerary_ratios`: The default proportion of time individuals will spend in a specific setting category.
+- `policies`: Named reusable policy definitions (itinerary redirects, setting deactivation, transmission multipliers, and isolation guidance). See [interventions](intervention_manager.md).
+- `interventions`: Scheduled activations of named policies by region, acceptance probability, and time or prevalence triggers. See [interventions](intervention_manager.md).
 
 ## Symptom status parameters
 The following input parameters characterize the progression of illness in infected individuals. The parameters specify the probability of progressing to a particular state (mild, severe, critical, and dead) and specify the delay distributions (assumed to be log normally distributed) for each progression.
@@ -38,6 +40,12 @@ The following parameters specified in the input parameter dictionary are relevan
 
 - `seed`: The random seed used to initiate the RNGs
 - `max_time`: The maximum amount of time simulated by the model.
+- `attack_rate_age_groups`: Age group definitions used by `attack_rate_report`.
 - `prevalence_report`: The filename and periodicity of prevalence report count of combinatorial person property categories at a specific time in the model
 - `incidence_report`: The filename and periodicity of the incidence report count of various events that occur between timepoints of evaluation.
 - `transmission_report`: The filename for line-list transmission chain data of who infected whom.
+- `aggregated_deaths_report`: The filename and periodicity of aggregated incident death counts.
+- `current_hospitalizations_report`: The filename and periodicity of current hospitalization counts.
+- `attack_rate_report`: The filename and periodicity of age-stratified attack rates.
+- `intervention_report`: The filename and periodicity of active intervention counts by age and policy.
+- `first_death_terminates_run`: When `true`, terminates the simulation one day after the first observed death.

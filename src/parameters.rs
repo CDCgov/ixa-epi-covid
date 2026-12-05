@@ -48,7 +48,7 @@ pub struct Params {
     /// The maximum run time of the simulation; even if there are still infections
     /// scheduled to occur, the simulation will stop at this time.
     pub max_time: f64,
-    /// The path to the synthetic population file loaded in `population_loader`
+    /// The path to the synthetic population file loaded in `population`
     pub synth_population_file: PathBuf,
     /// The proportion of initial people who are infectious when we seed the population.
     pub initial_prevalence: f64,
