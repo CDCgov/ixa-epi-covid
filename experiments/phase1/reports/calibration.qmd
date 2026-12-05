@@ -146,7 +146,7 @@ for particle_dir in projections_path.iterdir():
             pl.lit(particle_dir.name).alias("seed")
         )
         aggregated_deaths_report = aggregated_deaths_report.with_columns(
-            pl.col("count").cum_sum().over(order_by="t_upper").alias("cumulative_count"),
+            pl.col("deaths").cum_sum().over(order_by="t_upper").alias("cumulative_count"),
             pl.lit(particle_dir.name).alias("seed")
         )
         prevalence_report = pl.read_csv(particle_dir / "person_property_count.csv").with_columns(

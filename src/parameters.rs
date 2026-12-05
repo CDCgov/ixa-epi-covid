@@ -487,6 +487,17 @@ mod tests {
     }
 
     #[test]
+    fn test_phase1_default_params_file() {
+        let mut context = Context::new();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("experiments/phase1/input/default_params.json");
+        context
+            .load_global_properties(&path)
+            .expect("Could not load phase1 default_params.json");
+        context.get_params();
+    }
+
+    #[test]
     fn test_default_rate_fn_type() {
         let Params {
             infectiousness_rate_fn,

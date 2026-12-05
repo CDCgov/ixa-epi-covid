@@ -225,7 +225,7 @@ def main(
         """
         first_death_observed = (
             model_output["aggregated_deaths_report"]
-            .filter(pl.col("count") > 0)
+            .filter(pl.col("deaths") > 0)
             .filter(pl.col("t_upper") == pl.min("t_upper"))
         )
         if first_death_observed.height > 0:

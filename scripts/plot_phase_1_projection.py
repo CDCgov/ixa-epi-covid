@@ -48,7 +48,7 @@ def main(subdirectory_name: str, show_plots: bool = False):
                 )
                 aggregated_deaths_report = (
                     aggregated_deaths_report.with_columns(
-                        pl.col("count")
+                        pl.col("deaths")
                         .cum_sum()
                         .over(order_by="t_upper")
                         .alias("cumulative_count"),

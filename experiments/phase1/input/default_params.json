@@ -19,6 +19,11 @@
             {"label": "Age50To64", "min": 50, "max": 64},
             {"label": "Age65Plus", "min": 65, "max": 120}
         ],
+        "attack_rate_age_groups": [
+            {"label": "Age0To39", "min": 0, "max": 39},
+            {"label": "Age40To59", "min": 40, "max": 59},
+            {"label": "Age60Plus", "min": 60, "max": 120}
+        ],
         "probability_mild_given_infect": 0.7,
         "infect_to_mild_delay": {
             "mu": 1.63,
@@ -56,6 +61,8 @@
                             "School": {"alpha": 0.0},
                             "Community": {"alpha": 0.0}},
         "itinerary_ratios": {"Home": 0.25, "Work": 0.25, "School": 0.25, "Community": 0.25},
+        "policies": {},
+        "interventions": [],
         "prevalence_report": {
             "write": false,
             "filename": "person_property_count.csv",
@@ -73,6 +80,21 @@
         "aggregated_deaths_report": {
             "write": true,
             "filename": "aggregated_deaths_report.csv",
+            "period": 1.0
+        },
+        "current_hospitalizations_report": {
+            "write": false,
+            "filename": "current_hospitalizations_report.csv",
+            "period": 1.0
+        },
+        "attack_rate_report": {
+            "write": false,
+            "filename": "attack_rate_report.csv",
+            "period": 1.0
+        },
+        "intervention_report": {
+            "write": false,
+            "filename": "intervention_report.csv",
             "period": 1.0
         },
         "first_death_terminates_run": true
