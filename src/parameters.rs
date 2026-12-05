@@ -498,6 +498,21 @@ mod tests {
     }
 
     #[test]
+    fn test_in_6m_input_files() {
+        for rel in [
+            "input/input_in_6m_baseline.json",
+            "input/input_in_6m_interventions.json",
+        ] {
+            let mut context = Context::new();
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel);
+            context
+                .load_global_properties(&path)
+                .unwrap_or_else(|e| panic!("Could not load {rel}: {e}"));
+            context.get_params();
+        }
+    }
+
+    #[test]
     fn test_default_rate_fn_type() {
         let Params {
             infectiousness_rate_fn,

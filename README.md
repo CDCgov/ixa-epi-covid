@@ -39,6 +39,8 @@ make synthetic-population STATE=NY SIZE=50000 # custom state and size
 | `make run-small` | Generate a 10K population and run the model with it |
 | `make run-large` | Generate a 1M population and run the model with it |
 | `make run-xl` | Generate a 10M population and run the model with it |
+| `make run-6m` | Run a 6M Indiana baseline simulation (no interventions) |
+| `make run-6m-interventions` | Run a 6M Indiana simulation with weekends, masks, school closure, and workplace mobility |
 | `make synthetic-population` | Generate a synthetic population (configurable via `STATE` and `SIZE`) |
 | `make profile` | Profile the model with [samply](https://github.com/mstange/samply) (configurable via `STATE` and `SIZE`) |
 

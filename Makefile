@@ -6,7 +6,7 @@ NORMALIZED_SIZE := $(shell python3 -c "print(f'{int(\"$(SIZE)\".replace(\"_\",\"
 CLEAN_STATE_PATTERN := $(if $(filter command line environment environment override,$(origin STATE)),$(STATE),*)
 CLEAN_SIZE_PATTERN := $(if $(filter command line environment environment override,$(origin SIZE)),$(NORMALIZED_SIZE),*)
 
-.PHONY: all uv-sync synthetic-population test-syn-pop clean-synthetic-population run profile
+.PHONY: all uv-sync synthetic-population test-syn-pop clean-synthetic-population run run-6m run-6m-interventions profile
 all: uv-sync
 
 # Initialize the uv environment for Python scripts
@@ -42,6 +42,12 @@ run-large:
 
 run-xl:
 	make run SIZE=10_000_000
+
+run-6m: input/synth_pop_people_IN_6_000_000.csv
+	cargo run --release --features profiling -- -c input/input_in_6m_baseline.json -o output/in_6m_baseline -f
+
+run-6m-interventions: input/synth_pop_people_IN_6_000_000.csv
+	cargo run --release --features profiling -- -c input/input_in_6m_interventions.json -o output/in_6m_interventions -f
 
 
 # Profile the model with samply (e.g., make profile SIZE=1_000_000)

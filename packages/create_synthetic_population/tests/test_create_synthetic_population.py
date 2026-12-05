@@ -1,6 +1,6 @@
 import warnings
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import geopandas as gpd
 import numpy as np
@@ -14,6 +14,7 @@ from create_synthetic_population import (
     parse_args,
     sample_population,
 )
+from create_synthetic_population.run import load_pums
 from shapely.geometry import Point, Polygon
 
 
@@ -154,6 +155,20 @@ class TestParseArgs:
         assert args.work_ratio == 0.2
         assert args.census_api_key == "abc123"  # pragma: allowlist secret
         assert args.plot is True
+
+
+class TestLoadPums:
+    def test_missing_api_key_raises_helpful_error(self, tmp_path):
+        with pytest.raises(ValueError, match="CENSUS_API_KEY"):
+            load_pums("IN", "18", 2023, "", tmp_path)
+
+    def test_non_json_response_raises_helpful_error(self, tmp_path):
+        fake_resp = MagicMock()
+        fake_resp.json.side_effect = ValueError("No JSON")
+        fake_resp.text = "<html>Invalid Key</html>"
+        with patch("requests.get", return_value=fake_resp):
+            with pytest.raises(RuntimeError, match="CENSUS_API_KEY"):
+                load_pums("IN", "18", 2023, "bad-key", tmp_path)
 
 
 class TestLoadTracts:

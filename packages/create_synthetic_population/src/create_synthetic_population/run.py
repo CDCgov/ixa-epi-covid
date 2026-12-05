@@ -118,6 +118,13 @@ def load_pums(state_synth, state_fips, year_synth, census_api_key, input_dir):
     ]
 
     if not pums_file.exists():
+        if not census_api_key or not census_api_key.strip():
+            raise ValueError(
+                "Missing Census API key. Set CENSUS_API_KEY in your "
+                "environment or .env file, or pass --census-api-key. "
+                "Request a key at "
+                "https://api.census.gov/data/key_signup.html"
+            )
         print(f"Downloading PUMS data for {state_synth}...")
         get_vars = ",".join(pums_variables)
         url = (
@@ -128,7 +135,14 @@ def load_pums(state_synth, state_fips, year_synth, census_api_key, input_dir):
         )
         resp = requests.get(url)
         resp.raise_for_status()
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as err:
+            snippet = resp.text.strip()[:200]
+            raise RuntimeError(
+                "Census API returned non-JSON response (check that "
+                f"CENSUS_API_KEY is valid): {snippet}"
+            ) from err
         headers = data[0]
         rows = data[1:]
         sample_pums = pd.DataFrame(rows, columns=headers)
