@@ -1,29 +1,20 @@
 pub mod abort_run;
+pub mod disease;
 pub mod error;
 pub mod geography;
-pub mod infection_importation;
-pub mod infection_propagation_loop;
-pub mod infectiousness_manager;
-pub mod intervention_manager;
-pub mod isolation_guidance;
-pub mod itinerary_manager;
-pub mod itinerary_modifiers;
+pub mod importation;
+pub mod interventions;
+pub mod isolation;
 pub mod model;
-pub mod natural_history_parameter_manager;
 pub mod parameters;
 pub mod pop_reader;
-pub mod population_loader;
-pub mod rate_fns;
+pub mod population;
 pub mod reports;
-pub mod school_calendar;
-mod setting_code;
-pub mod settings;
-pub mod symptom_status_manager;
-pub mod transmission_modifier_manager;
-pub mod triggers;
+pub mod setting_code;
+pub mod symptoms;
 
+pub use disease::{
+    Age, Alive, Covid, InfectionStatus, Person, PersonId, Region, Setting, SettingCategory,
+};
 pub use model::initialize_model;
-pub use parameters::ContextParametersExt;
-pub use parameters::Params;
-pub use population_loader::Age;
-pub use rate_fns::{ConstantRate, RateFn, load_rate_fns};
+pub use parameters::{ContextParametersExt, Params};

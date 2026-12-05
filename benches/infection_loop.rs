@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group, criterion_main};
+use epimodel::disease::SettingCategory;
 use epimodel::parameters::{GlobalParams, Params, RateFnType, SettingProperties};
-use epimodel::settings::SettingCategory;
-use epimodel::symptom_status_manager::SymptomDelayDistLogNormParams;
+use epimodel::symptoms::SymptomDelayDistLogNormParams;
 use epimodel::{ContextParametersExt, initialize_model};
 use ixa::HashMap;
 use ixa::prelude::*;

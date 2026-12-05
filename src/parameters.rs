@@ -1,20 +1,14 @@
-use ixa::{HashMap, HashMapExt, HashSet, HashSetExt, prelude::*};
+use ixa::{HashMap, HashMapExt, HashSet, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::{fmt::Debug, path::PathBuf};
 
+use crate::disease::SettingCategory;
 use crate::error::ModelError;
-use crate::infection_importation::ImportCasesFromFile;
-use crate::intervention_manager::{Intervention, InterventionModifierSpecification, Modifier};
+use crate::importation::ImportCasesFromFile;
+use crate::interventions::{Intervention, Policy};
 use crate::reports::ReportParams;
-use crate::school_calendar::{SchoolCalendarModifier, SchoolCalendarModifierType};
-use crate::settings::SettingCategory;
-use crate::symptom_status_manager::SymptomDelayDistLogNormParams;
-
-#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq)]
-pub enum ItinerarySpecificationType {
-    Constant { ratio: f64 },
-}
+use crate::symptoms::SymptomDelayDistLogNormParams;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum RateFnType {
@@ -92,11 +86,11 @@ pub struct Params {
     pub settings_properties: HashMap<SettingCategory, SettingProperties>,
     /// ratios used to initialize individuals itineraries by setting type.
     pub itinerary_ratios: HashMap<SettingCategory, f64>,
-    /// Vector of modifiers that impacting school itineraries
-    pub school_calendar: Vec<SchoolCalendarModifier>,
-    /// Parameters defining default itinerary modifiers
-    pub default_modifiers: HashMap<Modifier, InterventionModifierSpecification>,
-    /// Parameters defining interventions
+    /// Named reusable policy definitions referenced by `interventions`
+    #[serde(default)]
+    pub policies: HashMap<String, Policy>,
+    /// Scheduled activations of named policies
+    #[serde(default)]
     pub interventions: Vec<Intervention>,
     /// Prevalence report with a period and name required
     pub prevalence_report: ReportParams,
@@ -288,51 +282,20 @@ fn validate_inputs(parameters: &Params) -> Result<(), Box<dyn std::error::Error 
         )));
     }
 
-    let mut unique_school_calendar_modifiers: Vec<SchoolCalendarModifier> = Vec::new();
-    for school_calendar_modifier in &parameters.school_calendar {
-        let modifier_params = school_calendar_modifier.clone();
-        modifier_params.validate()?;
-        for unique_modifier in &unique_school_calendar_modifiers {
-            if school_calendar_modifier == unique_modifier {
-                return Err(Box::new(ModelError::ModelError(
-                    "Duplicate school calendar modifiers are not allowed.".to_string(),
-                )));
-            }
-            if school_calendar_modifier.modifier == SchoolCalendarModifierType::Weekend
-                && unique_modifier.modifier == SchoolCalendarModifierType::Weekend
-            {
-                return Err(Box::new(ModelError::ModelError(
-                    "Only one weekend modifier is allowed.".to_string(),
-                )));
-            }
-            if school_calendar_modifier.modifier != SchoolCalendarModifierType::Weekend
-                && modifier_params.deactivates_at.is_none()
-            {
-                return Err(Box::new(ModelError::ModelError(
-                    "deactivates_at must be specified for non-weekend school calendar modifiers"
-                        .to_string(),
-                )));
-            }
-        }
-        unique_school_calendar_modifiers.push(school_calendar_modifier.clone());
+    for (name, policy) in &parameters.policies {
+        policy.validate(name)?;
     }
 
-    let mut default_modifier_types = HashSet::new();
-    for modifier_specification in &parameters.default_modifiers {
-        if !default_modifier_types.insert(*modifier_specification.0) {
-            return Err(Box::new(ModelError::ModelError(
-                "Duplicate default modifiers are not allowed.".to_string(),
-            )));
+    for (index, intervention) in parameters.interventions.iter().enumerate() {
+        if !parameters.policies.contains_key(&intervention.policy) {
+            return Err(Box::new(ModelError::ModelError(format!(
+                "Intervention references unknown policy {:?}",
+                intervention.policy
+            ))));
         }
-        modifier_specification.1.validate()?;
-    }
-
-    for intervention in &parameters.interventions {
         intervention.validate()?;
-        for other_intervention in &parameters.interventions {
-            if intervention != other_intervention {
-                intervention.validate_overlap(other_intervention)?;
-            }
+        for other in &parameters.interventions[(index + 1)..] {
+            intervention.validate_overlap(other)?;
         }
     }
 
@@ -464,8 +427,7 @@ impl Default for Params {
             },
             settings_properties: HashMap::new(),
             itinerary_ratios: HashMap::new(),
-            school_calendar: Vec::new(),
-            default_modifiers: HashMap::new(),
+            policies: HashMap::new(),
             interventions: Vec::new(),
             prevalence_report: ReportParams {
                 write: false,

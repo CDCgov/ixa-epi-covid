@@ -57,64 +57,47 @@
                             "School": {"alpha": 0.0},
                             "Community": {"alpha": 0.0}},
         "itinerary_ratios": {"Home": 0.25, "Work": 0.25, "School": 0.25, "Community": 0.25},
-        "school_calendar": [
-            {
-                "modifier": "Weekend",
-                "activates_at": 3.0,
-                "prop_school_time_to_home": 0.5,
-                "prop_school_time_to_comm": 0.5
-            }
-        ],
-        "default_modifiers": {
-            "SchoolClosure": {"Itinerary":{
-                "school": [1.0, 0.0, 0.0, 0.0]
-            }},
-            "CommunityMobilityReduction": {"Itinerary":{
-                "community": [1.0, 0.0, 0.0, 0.0]
-            }},
-            "WorkplaceMobilityReduction": {"Itinerary":{
-                "work": [1.0, 0.0, 0.0, 0.0]
-            }},
-            "MaskMandate": {"Transmission": {
-                "infectiousness_multiplier": 0.1,
-                "susceptibility_multiplier": 0.1,
-                "settings": ["Work", "School", "Community"]
-            }},
-            "IsolationGuidance": {"IsolationGuidance":{
-                "school": [1.0, 0.0, 0.0, 0.0],
-                "work": [1.0, 0.0, 0.0, 0.0],
-                "community": [1.0, 0.0, 0.0, 0.0],
-                "infectiousness_multiplier": 0.1,
-                "susceptibility_multiplier": 0.1,
-                "settings": ["Home"],
-                "post_symptoms_isolation_duration": 3,
-                "minimum_isolation_duration": 7,
-                "delay_symptoms_to_isolation": 1
-            }}
-        },
-        "interventions": [
-            {
-                "modifier":"MaskMandate",
-                "geography": {"type": "State", "code": "56"},
-                "acceptance_probability": 0.9,
-                "trigger": {
-                    "Time": {
-                        "start_time": 50,
-                        "duration": 50
-                    }
+        "policies": {
+            "weekends": {
+                "redirect": { "School": { "Home": 0.5, "Community": 0.5 } }
+            },
+            "school_closure": {
+                "by_setting": "School",
+                "redirect": { "School": "Home" }
+            },
+            "community_mobility": {
+                "redirect": { "Community": "Home" },
+                "deactivate": true
+            },
+            "workplace_mobility": {
+                "by_setting": "Work",
+                "redirect": { "Work": "Home" },
+                "deactivate": true
+            },
+            "mask_mandate": {
+                "transmission": {
+                    "factor": 0.1,
+                    "settings": ["Work", "School", "Community"]
                 }
             },
-            {
-                "modifier":"SchoolClosure",
-                "geography": {"type": "State", "code": "56"},
-                "acceptance_probability": 1.0,
-                "trigger": {
-                    "Time": {
-                        "start_time": 50,
-                        "duration": 50
-                    }
+            "isolation_guidance": {
+                "redirect": { "School": "Home", "Work": "Home", "Community": "Home" },
+                "deactivate": true,
+                "transmission": {
+                    "factor": 0.1,
+                    "settings": ["Home"]
+                },
+                "isolation": {
+                    "delay_symptoms_to_isolation": 1,
+                    "minimum_isolation_duration": 7,
+                    "post_symptoms_isolation_duration": 3
                 }
             }
+        },
+        "interventions": [
+            { "policy": "weekends", "start": 3, "duration": 2, "every": 7 },
+            { "policy": "mask_mandate", "region": "56", "acceptance": 0.9, "start": 50, "duration": 50 },
+            { "policy": "school_closure", "region": "56", "start": 50, "duration": 50 }
         ],
         "prevalence_report": {
             "write": true,

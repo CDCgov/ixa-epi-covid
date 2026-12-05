@@ -1,8 +1,8 @@
 //! Setting codes are used to identify settings in the population. The `SettingCode` type is
 //! a newtype for `FIPSCode`. Thus, it knows its setting category, state, county, and tract.
 
+use crate::disease::SettingCategory;
 use crate::pop_reader::{FIPSCode, PopulationReaderSettingCategory};
-use crate::settings::SettingCategory;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, PartialEq, Eq, Debug, Clone, Copy, Hash)]

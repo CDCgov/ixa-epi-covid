@@ -1,8 +1,13 @@
+use std::cell::RefCell;
+use std::hash::Hash;
+use std::rc::Rc;
+
 use crate::{
+    disease::{Alive, Person},
     error::ModelError,
     parameters::{ContextParametersExt, Params},
 };
-use ixa::prelude::*;
+use ixa::{ExecutionPhase, HashMap, Report, prelude::*};
 use serde::{Deserialize, Serialize};
 
 pub mod aggregated_deaths_report;
@@ -12,6 +17,53 @@ pub mod incidence_report;
 pub mod intervention_report;
 pub mod prevalence_report;
 pub mod transmission_report;
+
+/// Tracks counts of alive people grouped by property `P`, updating incrementally on
+/// `PropertyChangeEvent<Person, P>` and emitting rows every `period` at `ExecutionPhase::Last`.
+pub(crate) fn init_periodic_property_count_report<P, R, F>(
+    context: &mut Context,
+    file_name: &str,
+    period: f64,
+    build_row: F,
+) -> Result<(), ModelError>
+where
+    P: Property<Person> + Eq + Hash,
+    R: Report + 'static,
+    F: Fn(f64, P, usize) -> R + 'static,
+{
+    context.add_report::<R>(file_name)?;
+
+    let mut initial_counts: HashMap<P, usize> = HashMap::default();
+    context.with_query_results(with!(Person, Alive(true)), &mut |people| {
+        for person in people {
+            let value: P = context.get_property(person);
+            *initial_counts.entry(value).or_insert(0) += 1;
+        }
+    });
+
+    let counts = Rc::new(RefCell::new(initial_counts));
+    let counts_for_events = Rc::clone(&counts);
+    context.subscribe_to_event::<PropertyChangeEvent<Person, P>>(move |_ctx, event| {
+        let mut counts = counts_for_events.borrow_mut();
+        *counts.entry(event.current).or_insert(0) += 1;
+        if let Some(prev) = counts.get_mut(&event.previous) {
+            *prev = prev.saturating_sub(1);
+        }
+    });
+
+    context.add_periodic_plan_with_phase(
+        period,
+        move |ctx: &mut Context| {
+            let now = ctx.get_current_time();
+            for (&values, &count) in counts.borrow().iter() {
+                ctx.send_report(build_row(now, values, count));
+            }
+        },
+        ExecutionPhase::Last,
+    );
+
+    Ok(())
+}
 
 // the skip_serializing_if is used to avoid having the period field show up in the json in the tests
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -122,11 +174,8 @@ mod test {
     use super::get_period_report_name;
     use crate::error::ModelError;
     use crate::parameters::GlobalParams;
+    use crate::parameters::{ContextParametersExt, Params};
     use crate::reports::ReportParams;
-    use crate::{
-        parameters::{ContextParametersExt, Params},
-        rate_fns::load_rate_fns,
-    };
     use ixa::assert_almost_eq;
     use ixa::{Context, ContextGlobalPropertiesExt, ContextRandomExt};
     use std::fs::File;
@@ -144,7 +193,6 @@ mod test {
         let mut context = Context::new();
         context.load_global_properties(&file_path).unwrap();
         context.init_random(context.get_params().seed);
-        load_rate_fns(&mut context).unwrap();
         context
     }
 
