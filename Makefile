@@ -15,6 +15,7 @@ uv-sync:
 
 # Generate a synthetic population (configure with STATE and SIZE)
 synthetic-population:
+	uv sync --all-packages --all-extras --dev --locked
 	uv run --all-packages python -m create_synthetic_population.run --state $(STATE) --size $(NORMALIZED_SIZE)
 
 # Run synthetic population generator tests
@@ -27,12 +28,18 @@ clean-synthetic-population:
 	rm -f input/synth_pop_region_$(CLEAN_STATE_PATTERN)_$(CLEAN_SIZE_PATTERN).csv
 
 input/synth_pop_people_%.csv:
+	uv sync --all-packages --all-extras --dev --locked
 	uv run --all-packages python -m create_synthetic_population.run --state $(shell echo "$*" | sed 's/_.*//') --size $(shell echo "$*" | sed 's/^[A-Z]*_//')
+
+RUST_SRCS := $(shell find src -name '*.rs') Cargo.toml Cargo.lock
+
+target/release/ixa-epi-covid: $(RUST_SRCS)
+	cargo build --release --features profiling
 
 # Run the model with a synthetic population (e.g., make run SIZE=1_000_000)
 # Generates the population file if it doesn't exist.
-run: input/synth_pop_people_$(STATE)_$(NORMALIZED_SIZE).csv
-	cargo run --release --features profiling -- -c input/input.json -o output -f --synth-population input/synth_pop_people_$(STATE)_$(NORMALIZED_SIZE).csv
+run: target/release/ixa-epi-covid input/synth_pop_people_$(STATE)_$(NORMALIZED_SIZE).csv
+	./target/release/ixa-epi-covid -c input/input.json -o output -f --synth-population input/synth_pop_people_$(STATE)_$(NORMALIZED_SIZE).csv
 
 run-small:
 	make run SIZE=10_000
@@ -43,11 +50,11 @@ run-large:
 run-xl:
 	make run SIZE=10_000_000
 
-run-6m: input/synth_pop_people_IN_6_000_000.csv
-	cargo run --release --features profiling -- -c input/input_in_6m_baseline.json -o output/in_6m_baseline -f
+run-6m: target/release/ixa-epi-covid input/synth_pop_people_IN_6_000_000.csv
+	./target/release/ixa-epi-covid -c input/input_in_6m_baseline.json -o output/in_6m_baseline -f
 
-run-6m-interventions: input/synth_pop_people_IN_6_000_000.csv
-	cargo run --release --features profiling -- -c input/input_in_6m_interventions.json -o output/in_6m_interventions -f
+run-6m-interventions: target/release/ixa-epi-covid input/synth_pop_people_IN_6_000_000.csv
+	./target/release/ixa-epi-covid -c input/input_in_6m_interventions.json -o output/in_6m_interventions -f
 
 
 # Profile the model with samply (e.g., make profile SIZE=1_000_000)
