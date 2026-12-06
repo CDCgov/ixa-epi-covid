@@ -167,7 +167,11 @@ fn draw_transition_time(context: &Context, dist: LogNormal<f64>) -> f64 {
 
 fn handle_death(context: &mut Context, person: PersonId) {
     context.set_property(person, Alive(false));
-    context.set_infectiousness_modifier(person, Deceased, 0.0);
+    context.set_modifier(
+        person,
+        Deceased,
+        TransmissionModifier::new().infectiousness(0.0),
+    );
     for setting in ALL_SETTINGS {
         context.deactivate_setting_member(person, setting);
     }

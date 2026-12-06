@@ -30,5 +30,5 @@ The `interventions` array schedules activations of named policies:
 
 ## Execution
 
-- Static, full-acceptance (`acceptance == 1.0`) time-based itinerary redirects without deactivation or transmission modifiers register directly with `ixa`'s `.during(start..end)` modifier window.
+- Static, full-acceptance (`acceptance == 1.0`) time-based itinerary redirects without deactivation or transmission modifiers register directly with `ixa`'s `.clock_time(start..end)` modifier window.
 - Dynamic or partial-acceptance interventions allocate a compliance slot (`AcceptsSlot0`..`AcceptsSlot15`), sample eligible members on activation, apply itinerary/transmission modifiers and keyed setting deactivation, and clear them cleanly on deactivation.

@@ -764,7 +764,7 @@ checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
 [[package]]
 name = "ixa"
 version = "5.1.0"
-source = "git+https://github.com/CDCgov/ixa.git?branch=core-epi-itinerary-modifiers#6999e11d12bdf81792a04669d187eef61f981af3"
+source = "git+https://github.com/CDCgov/ixa.git?branch=core-epi-group-modifiers#71b87ef1bef6c53f4f3d512ec3209e3c47428ba0"
 dependencies = [
  "approx",
  "bincode-next",
@@ -801,7 +801,7 @@ dependencies = [
 [[package]]
 name = "ixa-derive"
 version = "3.0.0"
-source = "git+https://github.com/CDCgov/ixa.git?branch=core-epi-itinerary-modifiers#6999e11d12bdf81792a04669d187eef61f981af3"
+source = "git+https://github.com/CDCgov/ixa.git?branch=core-epi-group-modifiers#71b87ef1bef6c53f4f3d512ec3209e3c47428ba0"
 dependencies = [
  "proc-macro2",
  "quote",

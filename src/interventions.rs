@@ -4,7 +4,7 @@ use ixa::triggers::{ContextTriggersExt, PropertyValueCountTrigger, TimeTrigger, 
 use ixa::{ExecutionPhase, HashMap, HashSet, IxaEvent};
 use serde::{Deserialize, Serialize};
 
-use crate::disease::{Age, InfectionStatus, Person, PersonId, Setting, SettingCategory};
+use crate::disease::{Age, Covid, InfectionStatus, Person, PersonId, Setting, SettingCategory};
 use crate::error::ModelError;
 use crate::geography::RegionSpec;
 use crate::isolation::{EligibleForIsolation, TimeBasedIsolationGuidance};
@@ -13,6 +13,9 @@ use crate::parameters::{ContextParametersExt, Params};
 define_rng!(InterventionRng);
 
 pub const MAX_COMPLIANCE_SLOTS: usize = 16;
+
+type PolicyTransmissionModifier =
+    TransmissionModifier<Person, <Context as InfectionManager<Covid>>::Details>;
 
 macro_rules! define_compliance_slots {
     ($($slot:ident = $idx:expr),+ $(,)?) => {
@@ -69,22 +72,22 @@ macro_rules! define_compliance_slots {
             slot: Option<usize>,
             symptom_gated: bool,
             kind: ModifierId,
-            effect: TransmissionModifier,
+            effect: PolicyTransmissionModifier,
         ) {
             match (slot, symptom_gated) {
-                (None, false) => context.set_modifier_for(with!(Person), kind, effect),
-                (None, true) => context.set_modifier_for(
+                (None, false) => context.set_modifier(with!(Person), kind, effect),
+                (None, true) => context.set_modifier(
                     with!(Person, EligibleForIsolation(true)),
                     kind,
                     effect,
                 ),
                 $(
-                    (Some($idx), false) => context.set_modifier_for(
+                    (Some($idx), false) => context.set_modifier(
                         with!(Person, $slot(true)),
                         kind,
                         effect,
                     ),
-                    (Some($idx), true) => context.set_modifier_for(
+                    (Some($idx), true) => context.set_modifier(
                         with!(Person, $slot(true), EligibleForIsolation(true)),
                         kind,
                         effect,
@@ -285,7 +288,7 @@ impl Policy {
         (Some(modifier), zeroed)
     }
 
-    fn build_transmission(&self) -> Option<TransmissionModifier> {
+    fn build_transmission(&self) -> Option<PolicyTransmissionModifier> {
         let tx = self.transmission.as_ref()?;
         let kinds: Vec<Setting> = tx.settings.iter().map(|s| s.to_setting()).collect();
         Some(
@@ -492,9 +495,9 @@ fn scope_itinerary(
 }
 
 fn scope_transmission(
-    modifier: TransmissionModifier,
+    modifier: PolicyTransmissionModifier,
     region: Option<RegionId>,
-) -> TransmissionModifier {
+) -> PolicyTransmissionModifier {
     match region {
         Some(region) => modifier.for_residents_of([region]),
         None => modifier,
@@ -691,7 +694,7 @@ pub fn init(context: &mut Context) -> Result<(), ModelError> {
     let report_interventions = intervention_report.write;
 
     // Determine which policies need a compliance slot (partial acceptance or reporting)
-    // and which can use the static `.during(start..end)` fast path.
+    // and which can use the static `.clock_time(start..end)` fast path.
     let mut needs_slot: HashMap<String, bool> = HashMap::default();
     let mut geo_counts: HashMap<(String, RegionSpec), usize> = HashMap::default();
     let mut static_eligible: HashMap<String, bool> = HashMap::default();
@@ -796,14 +799,14 @@ pub fn init(context: &mut Context) -> Result<(), ModelError> {
             let (it_mod, _) = compiled.policy.build_itinerary();
             if let Some(it_mod) = it_mod {
                 let scoped = scope_itinerary(
-                    it_mod.during(range.clone()),
+                    it_mod.clock_time(range.clone()),
                     compiled.policy.by_setting,
                     region,
                 );
                 set_itinerary_for_slot(context, None, false, compiled.kind, scoped);
             }
             if let Some(tx_mod) = compiled.policy.build_transmission() {
-                let scoped = scope_transmission(tx_mod.during(range), region);
+                let scoped = scope_transmission(tx_mod.clock_time(range), region);
                 set_transmission_for_slot(context, None, false, compiled.kind, scoped);
             }
             continue;
