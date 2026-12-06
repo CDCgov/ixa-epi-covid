@@ -39,6 +39,7 @@ target/release/ixa-epi-covid: $(RUST_SRCS)
 # Run the model with a synthetic population (e.g., make run SIZE=1_000_000)
 # Generates the population file if it doesn't exist.
 run: target/release/ixa-epi-covid input/synth_pop_people_$(STATE)_$(NORMALIZED_SIZE).csv
+	mkdir -p output
 	./target/release/ixa-epi-covid -c input/input.json -o output -f --synth-population input/synth_pop_people_$(STATE)_$(NORMALIZED_SIZE).csv
 
 run-small:
@@ -51,14 +52,17 @@ run-xl:
 	make run SIZE=10_000_000
 
 run-6m: target/release/ixa-epi-covid input/synth_pop_people_IN_6_000_000.csv
+	mkdir -p output/in_6m_baseline
 	./target/release/ixa-epi-covid -c input/input_in_6m_baseline.json -o output/in_6m_baseline -f
 
 run-6m-interventions: target/release/ixa-epi-covid input/synth_pop_people_IN_6_000_000.csv
+	mkdir -p output/in_6m_interventions
 	./target/release/ixa-epi-covid -c input/input_in_6m_interventions.json -o output/in_6m_interventions -f
 
 
 # Profile the model with samply (e.g., make profile SIZE=1_000_000)
 profile: input/synth_pop_people_$(STATE)_$(NORMALIZED_SIZE).csv
+	mkdir -p output
 	cargo build --profile profiling
 	samply record target/profiling/ixa-epi-covid -c input/input.json -o output --no-stats -f -v --synth-population input/synth_pop_people_$(STATE)_$(NORMALIZED_SIZE).csv
 
