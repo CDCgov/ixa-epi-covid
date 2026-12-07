@@ -23,7 +23,7 @@ pub struct MobilityParameters {
     pub workplace_file: PathBuf,
 }
 
-fn read_mobility_data(file: &PathBuf) -> Result<MobilityData, ModelError> {
+fn read_mobility_data(file: &PathBuf, scale: f64) -> Result<MobilityData, ModelError> {
     let mut reader = csv::Reader::from_path(file)?;
     let mut raw_record = csv::ByteRecord::new();
     let headers = reader.byte_headers()?.clone();
@@ -35,7 +35,7 @@ fn read_mobility_data(file: &PathBuf) -> Result<MobilityData, ModelError> {
         let record: (f64, String, f64) = raw_record.deserialize(Some(&headers))?;
         times.push(record.0);
         dates.push(record.1);
-        values.push(record.2);
+        values.push(record.2 * scale);
     }
 
     Ok(MobilityData {
@@ -48,7 +48,7 @@ fn read_mobility_data(file: &PathBuf) -> Result<MobilityData, ModelError> {
 fn load_community_mobility_data(context: &mut Context) -> Result<MobilityData, ModelError> {
     let Params { mobility, .. } = context.get_params();
     if let Some(mobility) = mobility {
-        let community_mobility = read_mobility_data(&mobility.community_file)?;
+        let community_mobility = read_mobility_data(&mobility.community_file, mobility.scale)?;
         return Ok(community_mobility);
     }
     Err(ModelError::ModelError(
