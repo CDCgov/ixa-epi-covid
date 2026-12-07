@@ -1,3 +1,5 @@
+use ixa::calendar;
+use ixa::calendar::Date;
 use ixa::{csv, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -9,32 +11,40 @@ use crate::{
 
 pub mod community_mobility;
 
+#[calendar]
 #[derive(Debug, Clone)]
 pub struct MobilityData {
-    pub times: Vec<f64>,
-    pub dates: Vec<String>,
+    pub dates: Vec<Date>,
     pub values: Vec<f64>,
 }
 
 impl MobilityData {
-    pub fn validate(&self) -> Result<(), ModelError> {
-        if self.times.len() != self.dates.len() || self.times.len() != self.values.len() {
+    pub fn validate(&self, max_time: f64, start_date: Date) -> Result<(), ModelError> {
+        if self.dates.len() != self.values.len() {
             return Err(ModelError::ModelError(
                 "Mobility vectors must have the same length".to_string(),
             ));
         }
-        if !self
-            .times
-            .iter()
-            .all(|&time| time.is_finite() && time >= 0.0)
-        {
+        if !self.dates.windows(2).all(|pair| pair[1] > pair[0]) {
             return Err(ModelError::ModelError(
                 "Mobility times must be finite and greater than or equal to zero".to_string(),
             ));
         }
-        if !self.times.windows(2).all(|pair| pair[1] - pair[0] == 1.0) {
+        if self
+            .dates
+            .iter()
+            .max()
+            .is_some_and(|date| *date < start_date)
+        {
             return Err(ModelError::ModelError(
-                "Mobility times must increase by exactly one".to_string(),
+                "Mobility dates must not be before the start date".to_string(),
+            ));
+        }
+        let end_date = Date::date_at(start_date, max_time)
+            .ok_or_else(|| ModelError::ModelError("Invalid simulation end date".to_string()))?;
+        if self.dates.iter().max().is_some_and(|date| *date < end_date) {
+            return Err(ModelError::ModelError(
+                "Mobility dates must cover the full simulation horizon".to_string(),
             ));
         }
         if !self.values.iter().all(|value| (-1.0..=0.0).contains(value)) {
@@ -63,52 +73,59 @@ impl MobilityParameters {
     }
 }
 
-fn read_mobility_data(file: &PathBuf, scale: f64) -> Result<MobilityData, ModelError> {
+fn read_mobility_data(
+    file: &PathBuf,
+    scale: f64,
+    start_date: Date,
+) -> Result<MobilityData, ModelError> {
     let mut reader = csv::Reader::from_path(file)?;
     let mut raw_record = csv::ByteRecord::new();
     let headers = reader.byte_headers()?.clone();
-    let mut times = Vec::new();
     let mut dates = Vec::new();
     let mut values = Vec::new();
 
     while reader.read_byte_record(&mut raw_record)? {
-        let record: (f64, String, f64) = raw_record.deserialize(Some(&headers))?;
-        times.push(record.0);
-        dates.push(record.1);
-        values.push(record.2 * scale);
+        let record: (Date, f64) = raw_record.deserialize(Some(&headers))?;
+        if record.0 >= start_date {
+            dates.push(record.0);
+            values.push(record.1 * scale);
+        }
     }
 
-    Ok(MobilityData {
-        times,
-        dates,
-        values,
-    })
+    Ok(MobilityData { dates, values })
 }
 
-fn load_community_mobility_data(context: &mut Context) -> Option<MobilityData> {
-    let Params { mobility, .. } = context.get_params();
+fn load_community_mobility_data(context: &mut Context) -> Option<(MobilityData, Date)> {
+    let Params {
+        start_date,
+        mobility,
+        ..
+    } = context.get_params();
     if let Some(mobility) = mobility {
         let community_mobility =
-            read_mobility_data(&mobility.community_file, mobility.scale).unwrap();
-        return Some(community_mobility);
+            read_mobility_data(&mobility.community_file, mobility.scale, *start_date).unwrap();
+        return Some((community_mobility, *start_date));
     }
     None
 }
 
 pub fn init(context: &mut Context) -> Result<(), ModelError> {
-    if let Some(community_mobility) = load_community_mobility_data(context) {
-        context.set_community_mobility(community_mobility);
+    if let Some((community_mobility, start_date)) = load_community_mobility_data(context) {
+        context.set_community_mobility(community_mobility, start_date);
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod test {
-    use crate::mobility::{MobilityData, MobilityParameters, load_community_mobility_data};
+    use crate::mobility::{
+        MobilityData, MobilityParameters, load_community_mobility_data, read_mobility_data,
+    };
     use crate::{
         parameters::{GlobalParams, Params},
         rate_fns::load_rate_fns,
     };
+    use ixa::calendar::Date;
     use ixa::prelude::*;
     use std::io::Write;
     use std::path::PathBuf;
@@ -130,6 +147,7 @@ mod test {
         });
 
         let parameters = Params {
+            start_date: Date::new(2020, 1, 1).unwrap(),
             max_time: 100.0,
             mobility,
             ..Default::default()
@@ -145,50 +163,44 @@ mod test {
 
     #[test]
     fn test_load_community_mobility() {
-        let community_csv = String::from(
-            "time,date,value\n0,2020-01-01,-0.1\n1,2020-01-02,-0.2\n2,2020-01-03,-0.3\n",
-        );
-        let workplace_csv = String::from(
-            "time,date,value\n0,2020-01-01,-0.2\n1,2020-01-02,-0.3\n2,2020-01-03,-0.4\n",
-        );
+        let community_csv =
+            String::from("date,value\n2020-01-01,-0.1\n2020-01-02,-0.2\n2020-01-03,-0.3\n");
+        let workplace_csv =
+            String::from("date,value\n2020-01-01,-0.2\n2020-01-02,-0.3\n2020-01-03,-0.4\n");
         let community_file = persist_tmp_csv(&community_csv);
         let workplace_file = persist_tmp_csv(&workplace_csv);
         let mut context = setup_context(1.0, community_file, workplace_file);
 
         let expected_mobility_data: MobilityData = MobilityData {
-            times: vec![0.0, 1.0, 2.0],
             dates: vec![
-                "2020-01-01".to_string(),
-                "2020-01-02".to_string(),
-                "2020-01-03".to_string(),
+                Date::new(2020, 1, 1).unwrap(),
+                Date::new(2020, 1, 2).unwrap(),
+                Date::new(2020, 1, 3).unwrap(),
             ],
             values: vec![-0.1, -0.2, -0.3],
         };
-        let mobility_data = load_community_mobility_data(&mut context).unwrap();
-        assert_eq!(mobility_data.times, expected_mobility_data.times);
+        let (mobility_data, _start_date) = load_community_mobility_data(&mut context).unwrap();
         assert_eq!(mobility_data.dates, expected_mobility_data.dates);
         assert_eq!(mobility_data.values, expected_mobility_data.values);
     }
 
     #[test]
     fn test_validate_mobility_data() {
+        let start_date = Date::new(2020, 1, 1).unwrap();
+        let max_time = 2.0;
         let valid_data = MobilityData {
-            times: vec![0.0, 1.0, 2.0],
             dates: vec![
-                "2020-01-01".to_string(),
-                "2020-01-02".to_string(),
-                "2020-01-03".to_string(),
+                Date::new(2020, 1, 1).unwrap(),
+                Date::new(2020, 1, 2).unwrap(),
+                Date::new(2020, 1, 3).unwrap(),
             ],
             values: vec![-1.0, -0.5, 0.0],
         };
-        assert!(valid_data.validate().is_ok());
+        assert!(valid_data.validate(max_time, start_date).is_ok());
 
-        for field in ["times", "dates", "values"] {
+        for field in ["dates", "values"] {
             let mut data = valid_data.clone();
             match field {
-                "times" => {
-                    data.times.pop();
-                }
                 "dates" => {
                     data.dates.pop();
                 }
@@ -198,34 +210,49 @@ mod test {
                 _ => unreachable!(),
             }
             assert!(
-                data.validate().is_err(),
+                data.validate(max_time, start_date).is_err(),
                 "Accepted mismatched {field} length"
             );
         }
 
-        for times in [
-            vec![-1.0, 0.0, 1.0],
-            vec![0.0, 1.0, f64::NAN],
-            vec![0.0, 1.0, f64::INFINITY],
-            vec![f64::NEG_INFINITY, 1.0, 2.0],
-            vec![0.0, 1.0, 3.0],
-            vec![0.0, 1.0, 1.0],
-            vec![2.0, 1.0, 0.0],
-            vec![0.0, 0.5, 1.0],
-        ] {
+        for days in [[1, 1, 3], [1, 3, 3], [3, 2, 1], [1, 3, 2]] {
             let mut data = valid_data.clone();
-            data.times = times;
+            data.dates = days
+                .into_iter()
+                .map(|day| Date::new(2020, 1, day).unwrap())
+                .collect();
             assert!(
-                data.validate().is_err(),
-                "Accepted invalid times: {:?}",
-                data.times
+                data.validate(max_time, start_date).is_err(),
+                "Accepted invalid dates: {:?}",
+                data.dates
             );
         }
+
+        assert!(
+            valid_data
+                .validate(0.0, Date::new(2020, 1, 4).unwrap())
+                .is_err(),
+            "Accepted dates entirely before the start date"
+        );
+        assert!(
+            valid_data.validate(3.0, start_date).is_err(),
+            "Accepted dates that do not cover the full simulation horizon"
+        );
+
+        let mut spaced_data = valid_data.clone();
+        spaced_data.dates[2] = Date::new(2020, 1, 4).unwrap();
+        assert!(
+            spaced_data.validate(3.0, start_date).is_ok(),
+            "Rejected strictly increasing dates with a gap"
+        );
 
         for value in [-1.1, 0.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let mut data = valid_data.clone();
             data.values[1] = value;
-            assert!(data.validate().is_err(), "Accepted invalid value: {value}");
+            assert!(
+                data.validate(max_time, start_date).is_err(),
+                "Accepted invalid value: {value}"
+            );
         }
     }
 
@@ -257,15 +284,19 @@ mod test {
     #[test]
     fn test_read_mobility_data() {
         let mut file = NamedTempFile::new().unwrap();
-        file.write_all(
-            b"time,date,value\n0,2020-01-01,-1.0\n1,2020-01-02,-0.5\n2,2020-01-03,0.0\n",
-        )
-        .unwrap();
+        file.write_all(b"date,value\n2020-01-01,-1.0\n2020-01-02,-0.5\n2020-01-03,0.0\n")
+            .unwrap();
+        let start_date = Date::new(2020, 1, 1).unwrap();
+        let data = read_mobility_data(&file.path().to_path_buf(), 0.5, start_date).unwrap();
 
-        let data = super::read_mobility_data(&file.path().to_path_buf(), 0.5).unwrap();
-
-        assert_eq!(data.times, vec![0.0, 1.0, 2.0]);
-        assert_eq!(data.dates, vec!["2020-01-01", "2020-01-02", "2020-01-03"]);
+        assert_eq!(
+            data.dates,
+            vec![
+                Date::new(2020, 1, 1).unwrap(),
+                Date::new(2020, 1, 2).unwrap(),
+                Date::new(2020, 1, 3).unwrap()
+            ]
+        );
         assert_eq!(data.values, vec![-0.5, -0.25, 0.0]);
     }
 }

@@ -1,3 +1,5 @@
+use ixa::calendar;
+use ixa::calendar::Date;
 use ixa::{HashMap, HashMapExt, HashSet, HashSetExt, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -48,13 +50,18 @@ impl PartialOrd for AgeGroup {
     }
 }
 
+#[calendar(weeks = "iso")]
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Params {
     /// The random seed for the simulation.
     pub seed: u64,
     /// The maximum run time of the simulation; even if there are still infections
     /// scheduled to occur, the simulation will stop at this time.
+    #[calendar(inclusive)]
     pub max_time: f64,
+    /// The start date of the simulation.
+    #[calendar(reference)]
+    pub start_date: Date,
     /// The path to the synthetic population file loaded in `population_loader`
     pub synth_population_file: PathBuf,
     /// The proportion of initial people who are infectious when we seed the population.
@@ -413,6 +420,7 @@ impl Default for Params {
         Params {
             seed: 0,
             max_time: 0.0,
+            start_date: Date::new(2020, 1, 1).unwrap(),
             synth_population_file: PathBuf::new(),
             initial_prevalence: 0.0,
             imported_cases_timeseries: ImportCasesFromFile {

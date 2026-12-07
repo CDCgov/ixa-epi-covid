@@ -1,4 +1,4 @@
-use ixa::prelude::*;
+use ixa::{calendar::Date, prelude::*};
 
 use crate::{
     itinerary_modifiers::create_itinerary_transition_matrix,
@@ -8,11 +8,11 @@ use crate::{
 };
 
 pub trait ContextCommunityMobilityExt: PluginContext + ContextSettingExt {
-    fn set_community_mobility(&mut self, mobility: MobilityData) {
-        for (i, time) in mobility.times.iter().enumerate() {
+    fn set_community_mobility(&mut self, mobility: MobilityData, start_date: Date) {
+        for (i, date) in mobility.dates.iter().enumerate() {
             // the value is multiplied by negative 1 to make it positive
             let value = -mobility.values[i];
-            self.add_plan(*time, move |context| {
+            self.add_plan(start_date.days_until(*date) as f64, move |context| {
                 context.update_community_mobility(value);
             });
         }
@@ -129,15 +129,15 @@ mod test {
         );
 
         let mobility_data: MobilityData = MobilityData {
-            times: vec![1.0, 2.0, 3.0],
             dates: vec![
-                "2024-06-01".to_owned(),
-                "2024-06-02".to_owned(),
-                "2024-06-03".to_owned(),
+                Date::new(2020, 1, 1).unwrap(),
+                Date::new(2020, 1, 2).unwrap(),
+                Date::new(2020, 1, 3).unwrap(),
+                Date::new(2020, 1, 4).unwrap(),
             ],
-            values: vec![-0.4, -0.5, -0.1],
+            values: vec![0.0, -0.4, -0.5, -0.1],
         };
-        context.set_community_mobility(mobility_data);
+        context.set_community_mobility(mobility_data, Date::new(2020, 1, 1).unwrap());
         context.add_plan(1.0, move |context| {
             for (actual, expected) in context
                 .get_itinerary(p1)
