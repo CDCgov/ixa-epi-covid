@@ -10,6 +10,7 @@ use crate::{
 };
 
 pub mod community_mobility_modifier;
+pub mod workplace_mobility;
 
 #[calendar]
 #[derive(Debug, Clone)]
