@@ -1,9 +1,9 @@
 {
     "epimodel.GlobalParams": {
         "seed": 1234,
-        "max_time": 100.0,
+        "max_time": 365.0,
         "synth_population_file": "input/people_test.csv",
-        "initial_prevalence": 0.01,
+        "initial_prevalence": 0.0,
         "imported_cases_timeseries": {
             "include": true,
             "filename": "input/importation_test.csv"
@@ -57,6 +57,11 @@
                             "School": {"alpha": 0.0},
                             "Community": {"alpha": 0.0}},
         "itinerary_ratios": {"Home": 0.25, "Work": 0.25, "School": 0.25, "Community": 0.25},
+        "mobility": {
+            "scale": 0.0,
+            "community_file": "input/Indiana_community_mobility.csv",
+            "workplace_file": "input/Indiana_workplace_mobility.csv"
+        },
         "school_calendar": [
             {
                 "modifier": "Weekend",
@@ -81,30 +86,7 @@
                 "settings": ["Work", "School", "Community"]
             }}
         },
-        "interventions": [
-            {
-                "modifier":"MaskMandate",
-                "geography": {"type": "State", "code": "56"},
-                "acceptance_probability": 0.9,
-                "trigger": {
-                    "Time": {
-                        "start_time": 50,
-                        "duration": 50
-                    }
-                }
-            },
-            {
-                "modifier":"SchoolClosure",
-                "geography": {"type": "State", "code": "56"},
-                "acceptance_probability": 1.0,
-                "trigger": {
-                    "Time": {
-                        "start_time": 50,
-                        "duration": 50
-                    }
-                }
-            }
-        ],
+        "interventions": [],
         "prevalence_report": {
             "write": true,
             "filename": "person_property_count.csv",
