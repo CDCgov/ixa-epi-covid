@@ -2,28 +2,31 @@ use ixa::{impl_derived_property, prelude::*};
 use serde::Serialize;
 
 use crate::{
-    itinerary_modifiers::create_itinerary_transition_matrix, mobility::MobilityData, population_loader::WorkId, settings::{ContextSettingExt, Person, SETTING_COUNT, SettingCategory, SettingMembershipMethod},
+    itinerary_modifiers::create_itinerary_transition_matrix,
+    mobility::MobilityData,
+    population_loader::WorkId,
+    settings::{
+        ContextSettingExt, Person, SETTING_COUNT, SettingCategory, SettingMembershipMethod,
+    },
 };
 
 define_rng!(WorkplaceMobilityRng);
 
-// if true the person is going to work 
-// if false the person is not going to work 
+// if true the person is going to work
+// if false the person is not going to work
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
 pub struct WorkplaceMobility(pub bool);
-impl_property!(WorkplaceMobility, Person, default_const = WorkplaceMobility(false));
+impl_property!(
+    WorkplaceMobility,
+    Person,
+    default_const = WorkplaceMobility(true)
+);
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
 pub struct HasWorkplace(pub bool);
-impl_derived_property!(
-    HasWorkplace,
-    Person,
-    [WorkId],
-    [],
-    |work_id| {
-        HasWorkplace(work_id.0.is_some())
-    }
-);
+impl_derived_property!(HasWorkplace, Person, [WorkId], [], |work_id| {
+    HasWorkplace(work_id.0.is_some())
+});
 
 #[derive(Default)]
 pub struct WorkplaceMobilityData {
@@ -46,13 +49,17 @@ impl WorkplaceMobilityData {
     }
 }
 
-define_data_plugin!(WorkplaceMobilityDataPlugin, WorkplaceMobilityData, |context| {
-    let mut workplace_mobility_data = WorkplaceMobilityData::default();
-    let has_workplace_count = context.query_entity_count(with!(Person, HasWorkplace(true))) as u32;
-    workplace_mobility_data.set_working_population(has_workplace_count);
-    workplace_mobility_data
-});
-
+define_data_plugin!(
+    WorkplaceMobilityDataPlugin,
+    WorkplaceMobilityData,
+    |context| {
+        let mut workplace_mobility_data = WorkplaceMobilityData::default();
+        let has_workplace_count =
+            context.query_entity_count(with!(Person, HasWorkplace(true))) as u32;
+        workplace_mobility_data.set_working_population(has_workplace_count);
+        workplace_mobility_data
+    }
+);
 
 pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
     fn set_workplace_mobility(&mut self, mobility: MobilityData) {
@@ -61,7 +68,7 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
         let itinerary_transition_matrix =
             create_itinerary_transition_matrix(Some(activity_matrix), None, None);
         self.setup_itinerary_modifier(
-            WorkplaceMobility(true),
+            WorkplaceMobility(false),
             itinerary_transition_matrix,
             SettingMembershipMethod::EventDriven,
         );
@@ -76,18 +83,31 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
         }
     }
     fn update_workplace_mobility(&mut self, value: f64, previous_value: f64) {
-        let working_population = self.get_data(WorkplaceMobilityDataPlugin).get_working_population();
+        let working_population = self
+            .get_data(WorkplaceMobilityDataPlugin)
+            .get_working_population();
         match (value, previous_value) {
             // in this case more people will not be working than the previous day, so
             // we we need to sample people and set their mobility to false
             (v, p) if v > p => {
-                let decrease = v - p; // the probability someone will not be working 
-                let people_to_not_work_count = (decrease * working_population as f64).round() as usize;
-                println!("value: {}, previous_value: {}, People to not work count: {}", value, previous_value, people_to_not_work_count);
-                let people_to_not_work_sample = self.sample_entities(WorkplaceMobilityRng, with!(Person, WorkplaceMobility(true)), people_to_not_work_count);
+                let decrease = v - p; // the probability someone will not be working
+                let people_to_not_work_count =
+                    (decrease * working_population as f64).round() as usize;
+                println!(
+                    "value: {}, previous_value: {}, People to not work count: {}",
+                    value, previous_value, people_to_not_work_count
+                );
+                let people_to_not_work_sample = self.sample_entities(
+                    WorkplaceMobilityRng,
+                    with!(Person, WorkplaceMobility(true)),
+                    people_to_not_work_count,
+                );
                 println!("People to not work sample: {:?}", people_to_not_work_sample);
                 for person in people_to_not_work_sample {
-                    self.set_property::<Person, WorkplaceMobility>(person, WorkplaceMobility(false));
+                    self.set_property::<Person, WorkplaceMobility>(
+                        person,
+                        WorkplaceMobility(false),
+                    );
                 }
             }
             // in this case more people will be working than the previous day, so
@@ -95,8 +115,15 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
             (v, p) if v < p => {
                 let increase = p - v; // the probability someone will start working
                 let people_to_work_count = (increase * working_population as f64).round() as usize;
-                println!("value: {}, previous_value: {}, People to work count: {}", value, previous_value, people_to_work_count);
-                let people_to_work_sample = self.sample_entities(WorkplaceMobilityRng, with!(Person, WorkplaceMobility(false)), people_to_work_count);
+                println!(
+                    "value: {}, previous_value: {}, People to work count: {}",
+                    value, previous_value, people_to_work_count
+                );
+                let people_to_work_sample = self.sample_entities(
+                    WorkplaceMobilityRng,
+                    with!(Person, WorkplaceMobility(false)),
+                    people_to_work_count,
+                );
                 println!("People to work sample: {:?}", people_to_work_sample);
                 for person in people_to_work_sample {
                     self.set_property::<Person, WorkplaceMobility>(person, WorkplaceMobility(true));
@@ -108,21 +135,20 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
             _ => {
                 // Unordered comparisons (NaN), do nothing.
             }
-
         }
-        
     }
 }
 impl ContextWorkplaceMobilityExt for Context {}
 
 #[cfg(test)]
 mod test {
-use super::*;
+    use super::*;
     use crate::Age;
+    use crate::itinerary_manager::ContextItineraryModifierExt;
     use crate::parameters::{GlobalParams, Params, SettingProperties};
     use crate::pop_reader::parser::{parse_fips_home_id, parse_fips_workplace_id};
-use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
-    use ixa::{HashMap};
+    use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
+    use ixa::HashMap;
 
     fn setup() -> Context {
         let mut context = Context::new();
@@ -152,16 +178,18 @@ use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
         context
     }
 
-    fn check_workplace_itineraries(context: &Context, working_expected: Itinerary, non_working_expected: Itinerary) {
-        for person in context.query_result_iterator(with!(Person, WorkplaceMobility(false))) {
-            let itinerary = context.get_property::<Person, Itinerary>(person);
-            assert_eq!(itinerary.setting_ids, working_expected.setting_ids);
-            assert_eq!(itinerary.itinerary_ratios, working_expected.itinerary_ratios);
-        }
+    fn check_workplace_itineraries(
+        context: &Context,
+        working_expected: Itinerary,
+        non_working_expected: Itinerary,
+    ) {
         for person in context.query_result_iterator(with!(Person, WorkplaceMobility(true))) {
-            let itinerary = context.get_property::<Person, Itinerary>(person);
-            assert_eq!(itinerary.setting_ids, non_working_expected.setting_ids);
-            assert_eq!(itinerary.itinerary_ratios, non_working_expected.itinerary_ratios);
+            let itinerary = context.get_itinerary(person);
+            assert_eq!(itinerary, working_expected.itinerary_ratios);
+        }
+        for person in context.query_result_iterator(with!(Person, WorkplaceMobility(false))) {
+            let itinerary = context.get_itinerary(person);
+            assert_eq!(itinerary, non_working_expected.itinerary_ratios);
         }
     }
 
@@ -174,30 +202,65 @@ use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
         for i in 0..10 {
             let p = context.add_entity(with!(Person, Age(11))).unwrap();
             if i % 2 == 0 {
-                context.set_property::<Person, WorkplaceMobility>(p, WorkplaceMobility(true));
+                context.set_property::<Person, WorkplaceMobility>(p, WorkplaceMobility(false));
             }
             context.set_property(
-            p,
-            Itinerary {
-                setting_ids: [Some(home_code), Some(workplace_code), None, Some(community_code)],
-                itinerary_ratios: [0.3, 0.5, 0.0, 0.2],
-            },
-        );
+                p,
+                Itinerary {
+                    setting_ids: [
+                        Some(home_code),
+                        Some(workplace_code),
+                        None,
+                        Some(community_code),
+                    ],
+                    itinerary_ratios: [0.3, 0.5, 0.0, 0.2],
+                },
+            );
         }
-        assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(true))), 5);
-        assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(false))), 5);
-        context.update_workplace_mobility(0.2,  0.5);
-        assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(true))), 8);
-        assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(false))), 2);
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+            5
+        );
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+            5
+        );
+        context.update_workplace_mobility(0.2, 0.5);
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+            8
+        );
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+            2
+        );
         context.update_workplace_mobility(0.6, 0.2);
-        assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(true))), 4);
-        assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(false))), 6);
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+            4
+        );
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+            6
+        );
         context.update_workplace_mobility(1.0, 0.6);
-        assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(true))), 0);
-        assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(false))), 10);
-        context.update_workplace_mobility(0.0,1.0);
-        assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(true))), 10);
-        assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(false))), 0);
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+            0
+        );
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+            10
+        );
+        context.update_workplace_mobility(0.0, 1.0);
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+            10
+        );
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+            0
+        );
     }
 
     #[test]
@@ -207,20 +270,27 @@ use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
         let home_code = SettingCode(parse_fips_home_id(b"16037960200002").unwrap().1);
         let community_code = home_code.extract_community();
         let working_itinerary = Itinerary {
-            setting_ids: [Some(home_code), Some(workplace_code), None, Some(community_code)],
+            setting_ids: [
+                Some(home_code),
+                Some(workplace_code),
+                None,
+                Some(community_code),
+            ],
             itinerary_ratios: [0.3, 0.5, 0.0, 0.2],
         };
         let non_working_itinerary = Itinerary {
-            setting_ids: [Some(home_code), Some(workplace_code), None, Some(community_code)],
+            setting_ids: [
+                Some(home_code),
+                Some(workplace_code),
+                None,
+                Some(community_code),
+            ],
             itinerary_ratios: [0.8, 0.0, 0.0, 0.2],
         };
         for _ in 0..10 {
             let p = context.add_entity(with!(Person, Age(11))).unwrap();
             context.set_property::<Person, WorkplaceMobility>(p, WorkplaceMobility(true));
-            context.set_property(
-            p,
-            working_itinerary,
-            );
+            context.set_property(p, working_itinerary);
         }
 
         let mobility_data: MobilityData = MobilityData {
@@ -230,27 +300,42 @@ use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
                 "2024-06-02".to_owned(),
                 "2024-06-03".to_owned(),
             ],
-            values: vec![0.0,-0.4, -0.5, -0.1],
+            values: vec![0.0, -0.4, -0.5, -0.1],
         };
         context.set_workplace_mobility(mobility_data);
         context.add_plan(1.0, move |context| {
-            assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(true))), 6);
-            assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(false))), 4);
+            assert_eq!(
+                context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+                6
+            );
+            assert_eq!(
+                context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+                4
+            );
             check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
         });
         context.add_plan(2.0, move |context| {
-            assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(true))), 5);
-            assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(false))), 5);
+            assert_eq!(
+                context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+                5
+            );
+            assert_eq!(
+                context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+                5
+            );
             check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
         });
         context.add_plan(3.0, move |context| {
-            assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(true))), 9);
-            assert_eq!(context.query_entity_count(with!(Person, WorkplaceMobility(false))), 1);
+            assert_eq!(
+                context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+                9
+            );
+            assert_eq!(
+                context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+                1
+            );
             check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
         });
         context.execute();
     }
 }
-
-
-
