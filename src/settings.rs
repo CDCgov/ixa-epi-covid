@@ -582,11 +582,16 @@ pub trait ContextSettingExt:
     ) {
         // the setting addition needs to occur before removing the itinerary modifier
         // so we can still have access to the modifier associated with the itinerary to be removed
-        self.handle_setting_membership_addition(person_property);
-        self.remove_itinerary_modifier_by_property(person_property);
+        if let SettingMembershipMethod::Static | SettingMembershipMethod::EventDriven =
+            change_setting_membership
+        {
+            self.handle_setting_membership_addition(person_property);
+        }
+
         if let SettingMembershipMethod::EventDriven = change_setting_membership {
             self.remove_event_subscription(person_property);
         }
+        self.remove_itinerary_modifier_by_property(person_property);
     }
 
     fn handle_setting_membership_addition<P>(&mut self, person_property: P)

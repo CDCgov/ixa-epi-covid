@@ -58,7 +58,7 @@
                             "Community": {"alpha": 0.0}},
         "itinerary_ratios": {"Home": 0.25, "Work": 0.25, "School": 0.25, "Community": 0.25},
         "mobility": {
-            "scale": 0.0,
+            "scale": 1.0,
             "community_file": "input/Indiana_community_mobility.csv",
             "workplace_file": "input/Indiana_workplace_mobility.csv"
         },
