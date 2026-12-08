@@ -114,6 +114,17 @@
                         "duration": 50
                     }
                 }
+            },
+            {
+                "modifier":"IsolationGuidance",
+                "geography": {"type": "State", "code": "56"},
+                "acceptance_probability": 0.9,
+                "trigger": {
+                    "Time": {
+                        "start_time": 25,
+                        "duration": 50
+                    }
+                }
             }
         ],
         "prevalence_report": {
