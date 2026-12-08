@@ -1,5 +1,6 @@
 from datetime import datetime
 from io import BytesIO
+from pathlib import Path
 from zipfile import ZipFile
 
 import polars as pl
@@ -40,15 +41,6 @@ def list_files(url):
 def filter_files(files):
     return [f for f in files if filename_date(f) is not None]
 
-
-def read_state(source, state: str):
-    # Read as strings to preserve identifiers and avoid mixed-type errors.
-    df = pl.read_csv(source, infer_schema=False)
-    return df.filter(
-        (pl.col("sub_region_1") == state) & pl.col("sub_region_2").is_null()
-    )
-
-
 def cast_mobility_columns(df: pl.DataFrame) -> pl.DataFrame:
     """Convert the date and mobility measurements to Date and Float64."""
     float_columns = [
@@ -65,36 +57,49 @@ def cast_mobility_columns(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def load_state(state: str = "Indiana"):
-    files = filter_files(list_files(API_URL))
-    if not files:
-        raise ValueError("No CSV or CSV.ZIP files found.")
-
-    latest = max(files, key=filename_date)
-    name = latest["path"]
-    print(f"Reading latest file: {name}", flush=True)
-
-    response = session.get(latest["download_url"], timeout=(30, 300))
-    response.raise_for_status()
-
-    frames = {}
-
-    if name.lower().endswith(".zip"):
-        with ZipFile(BytesIO(response.content)) as archive:
-            for member in archive.infolist():
-                if not member.is_dir() and member.filename.lower().endswith(
-                    ".csv"
-                ):
-                    key = f"{name}!{member.filename}"
-                    with archive.open(member) as csv_file:
-                        frames[key] = read_state(csv_file, state)
+def load_state(state: str = "Indiana",
+               cache: bool = True,
+               cache_path: Path = Path("input")):
+    cache_file = cache_path / "google_mobility.csv"
+    if cache and cache_file.is_file():
+        df = pl.read_csv(cache_file)
     else:
-        frames[name] = read_state(BytesIO(response.content), state)
+        files = filter_files(list_files(API_URL))
+        if not files:
+            raise ValueError("No CSV or CSV.ZIP files found.")
 
-    # Combine the filtered results, accommodating different columns.
-    df = (
-        pl.concat(list(frames.values()), how="diagonal_relaxed")
-        if frames
-        else pl.DataFrame()
+        latest = max(files, key=filename_date)
+        name = latest["path"]
+        print(f"Reading latest file: {name}", flush=True)
+
+        response = session.get(latest["download_url"], timeout=(30, 300))
+        response.raise_for_status()
+
+        frames = {}
+
+        if name.lower().endswith(".zip"):
+            with ZipFile(BytesIO(response.content)) as archive:
+                for member in archive.infolist():
+                    if not member.is_dir() and member.filename.lower().endswith(
+                        ".csv"
+                    ):
+                        key = f"{name}!{member.filename}"
+                        with archive.open(member) as csv_file:
+                            frames[key] = pl.read_csv(csv_file, infer_schema=False)
+        else:
+            frames[name] = pl.read_csv(BytesIO(response.content), infer_schema=False)
+
+        # Combine the filtered results, accommodating different columns.
+        df = (
+            pl.concat(list(frames.values()), how="diagonal_relaxed")
+            if frames
+            else pl.DataFrame()
+        )
+        if cache:
+            cache_path.mkdir(parents=True, exist_ok=True)
+            df.write_csv(cache_file)
+
+    df = df.filter(
+        (pl.col("sub_region_1") == state) & pl.col("sub_region_2").is_null()
     )
     return cast_mobility_columns(df)
