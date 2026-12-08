@@ -27,7 +27,7 @@ impl MobilityData {
         }
         if !self.dates.windows(2).all(|pair| pair[1] > pair[0]) {
             return Err(ModelError::ModelError(
-                "Mobility times must be finite and greater than or equal to zero".to_string(),
+                "Mobility dates must be strictly increasing".to_string(),
             ));
         }
         if self
@@ -111,6 +111,7 @@ fn load_community_mobility_data(context: &mut Context) -> Option<(MobilityData, 
 
 pub fn init(context: &mut Context) -> Result<(), ModelError> {
     if let Some((community_mobility, start_date)) = load_community_mobility_data(context) {
+        community_mobility.validate(context.get_params().max_time, start_date)?;
         context.set_community_mobility(community_mobility, start_date);
     }
     Ok(())
@@ -298,5 +299,17 @@ mod test {
             ]
         );
         assert_eq!(data.values, vec![-0.5, -0.25, 0.0]);
+    }
+
+    #[test]
+    fn test_read_mobility_data_later_start_date() {
+        let mut file = NamedTempFile::new().unwrap();
+        file.write_all(b"date,value\n2020-01-01,-1.0\n2020-01-02,-0.5\n2020-01-03,0.0\n")
+            .unwrap();
+        let start_date = Date::new(2020, 1, 3).unwrap();
+        let data = read_mobility_data(&file.path().to_path_buf(), 0.5, start_date).unwrap();
+
+        assert_eq!(data.dates, vec![Date::new(2020, 1, 3).unwrap()]);
+        assert_eq!(data.values, vec![0.0]);
     }
 }
