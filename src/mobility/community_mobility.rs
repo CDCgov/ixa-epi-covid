@@ -35,12 +35,12 @@ impl ContextCommunityMobilityExt for Context {}
 #[cfg(test)]
 mod test {
     use super::*;
-    use crate::pop_reader::parser::parse_fips_school_id;
-use crate::{Age, school_calendar};
     use crate::itinerary_manager::ContextItineraryModifierExt;
     use crate::parameters::{GlobalParams, Params, SettingProperties};
+    use crate::pop_reader::parser::parse_fips_school_id;
     use crate::school_calendar::{SchoolCalendarModifier, SchoolCalendarModifierType};
     use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
+    use crate::{Age, school_calendar};
     use ixa::{HashMap, assert_almost_eq};
 
     fn setup() -> Context {
@@ -62,15 +62,13 @@ use crate::{Age, school_calendar};
                 (SettingCategory::Work, 0.25),
                 (SettingCategory::Community, 0.25),
             ]),
-            school_calendar: vec![
-                SchoolCalendarModifier {
-                    modifier: SchoolCalendarModifierType::Weekend,
-                    activates_at: 3.0,
-                    prop_school_time_to_home: 0.5,
-                    prop_school_time_to_comm: 0.5,
-                    deactivates_at: None,
-                },
-            ],
+            school_calendar: vec![SchoolCalendarModifier {
+                modifier: SchoolCalendarModifierType::Weekend,
+                activates_at: 3.0,
+                prop_school_time_to_home: 0.5,
+                prop_school_time_to_comm: 0.5,
+                deactivates_at: None,
+            }],
             ..Default::default()
         };
         context
@@ -180,7 +178,7 @@ use crate::{Age, school_calendar};
     }
 
     #[test]
-    fn test_community_mobility_and_weekends(){
+    fn test_community_mobility_and_weekends() {
         let mut context = setup();
         let p1 = context.add_entity(with!(Person, Age(11))).unwrap();
         let school_id = SettingCode(parse_fips_school_id(b"16037960200002").unwrap().1);

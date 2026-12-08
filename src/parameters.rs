@@ -346,6 +346,10 @@ fn validate_inputs(parameters: &Params) -> Result<(), Box<dyn std::error::Error 
         }
     }
 
+    if let Some(mobility) = &parameters.mobility {
+        mobility.validate()?;
+    }
+
     Ok(())
 }
 
