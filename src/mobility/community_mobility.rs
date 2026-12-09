@@ -9,9 +9,7 @@ use crate::{
 
 pub trait ContextCommunityMobilityExt: PluginContext + ContextSettingExt {
     fn set_community_mobility(&mut self, mobility: MobilityData, start_date: Date) {
-        for (i, date) in mobility.dates.iter().enumerate() {
-            // the value is multiplied by negative 1 to make it positive
-            let value = -mobility.values[i];
+        for (date, &value) in mobility.dates.iter().zip(&mobility.values) {
             self.add_plan(start_date.days_until(*date) as f64, move |context| {
                 context.update_community_mobility(value);
             });
@@ -144,7 +142,7 @@ mod test {
                 Date::new(2020, 1, 3).unwrap(),
                 Date::new(2020, 1, 4).unwrap(),
             ],
-            values: vec![0.0, -0.4, -0.5, -0.1],
+            values: vec![0.0, 0.4, 0.5, 0.1],
         };
         context.set_community_mobility(mobility_data, Date::new(2020, 1, 1).unwrap());
         context.add_plan(1.0, move |context| {
@@ -200,7 +198,7 @@ mod test {
                 Date::new(2020, 1, 6).unwrap(),
                 Date::new(2020, 1, 7).unwrap(),
             ],
-            values: vec![0.0, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5],
+            values: vec![0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
         };
         context.set_community_mobility(mobility_data, Date::new(2020, 1, 1).unwrap());
         school_calendar::init(&mut context);
