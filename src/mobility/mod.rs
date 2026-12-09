@@ -20,6 +20,11 @@ pub struct MobilityData {
 
 impl MobilityData {
     pub fn validate(&self, max_time: f64, start_date: Date) -> Result<(), ModelError> {
+        if self.dates.is_empty() || self.values.is_empty() {
+            return Err(ModelError::ModelError(
+                "Mobility data must not be empty".to_string(),
+            ));
+        }
         if self.dates.len() != self.values.len() {
             return Err(ModelError::ModelError(
                 "Mobility vectors must have the same length".to_string(),
@@ -95,95 +100,29 @@ fn read_mobility_data(
     Ok(MobilityData { dates, values })
 }
 
-fn load_community_mobility_data(context: &mut Context) -> Option<(MobilityData, Date)> {
+pub fn init(context: &mut Context) -> Result<(), ModelError> {
     let Params {
+        max_time,
         start_date,
         mobility,
         ..
     } = context.get_params();
     if let Some(mobility) = mobility {
         let community_mobility =
-            read_mobility_data(&mobility.community_file, mobility.scale, *start_date).unwrap();
-        return Some((community_mobility, *start_date));
-    }
-    None
-}
-
-pub fn init(context: &mut Context) -> Result<(), ModelError> {
-    if let Some((community_mobility, start_date)) = load_community_mobility_data(context) {
-        community_mobility.validate(context.get_params().max_time, start_date)?;
-        context.set_community_mobility(community_mobility, start_date);
+            read_mobility_data(&mobility.community_file, mobility.scale, *start_date)?;
+        community_mobility.validate(*max_time, *start_date)?;
+        context.set_community_mobility(community_mobility, *start_date);
     }
     Ok(())
 }
 
 #[cfg(test)]
 mod test {
-    use crate::mobility::{
-        MobilityData, MobilityParameters, load_community_mobility_data, read_mobility_data,
-    };
-    use crate::{
-        parameters::{GlobalParams, Params},
-        rate_fns::load_rate_fns,
-    };
+    use crate::mobility::{MobilityData, MobilityParameters, read_mobility_data};
     use ixa::calendar::Date;
-    use ixa::prelude::*;
     use std::io::Write;
     use std::path::PathBuf;
     use tempfile::NamedTempFile;
-
-    fn persist_tmp_csv(content: &String) -> PathBuf {
-        let mut file = NamedTempFile::new().unwrap();
-        file.write_all(content.as_bytes()).unwrap();
-        let (_file, path) = file.keep().unwrap();
-        path
-    }
-
-    fn setup_context(scale: f64, community_file: PathBuf, work_file: PathBuf) -> Context {
-        let mut context = Context::new();
-        let mobility = Some(MobilityParameters {
-            scale,
-            community_file,
-            workplace_file: work_file,
-        });
-
-        let parameters = Params {
-            start_date: Date::new(2020, 1, 1).unwrap(),
-            max_time: 100.0,
-            mobility,
-            ..Default::default()
-        };
-        context.init_random(parameters.seed);
-        context
-            .set_global_property_value(GlobalParams, parameters)
-            .unwrap();
-        load_rate_fns(&mut context).unwrap();
-        context.set_start_time(-1000.);
-        context
-    }
-
-    #[test]
-    fn test_load_community_mobility() {
-        let community_csv =
-            String::from("date,value\n2020-01-01,0.1\n2020-01-02,0.2\n2020-01-03,0.3\n");
-        let workplace_csv =
-            String::from("date,value\n2020-01-01,0.2\n2020-01-02,0.3\n2020-01-03,0.4\n");
-        let community_file = persist_tmp_csv(&community_csv);
-        let workplace_file = persist_tmp_csv(&workplace_csv);
-        let mut context = setup_context(1.0, community_file, workplace_file);
-
-        let expected_mobility_data: MobilityData = MobilityData {
-            dates: vec![
-                Date::new(2020, 1, 1).unwrap(),
-                Date::new(2020, 1, 2).unwrap(),
-                Date::new(2020, 1, 3).unwrap(),
-            ],
-            values: vec![0.1, 0.2, 0.3],
-        };
-        let (mobility_data, _start_date) = load_community_mobility_data(&mut context).unwrap();
-        assert_eq!(mobility_data.dates, expected_mobility_data.dates);
-        assert_eq!(mobility_data.values, expected_mobility_data.values);
-    }
 
     #[test]
     fn test_validate_mobility_data() {
@@ -198,6 +137,15 @@ mod test {
             values: vec![0.0, 0.5, 1.0],
         };
         assert!(valid_data.validate(max_time, start_date).is_ok());
+
+        let empty_data = MobilityData {
+            dates: vec![],
+            values: vec![],
+        };
+        assert!(
+            empty_data.validate(max_time, start_date).is_err(),
+            "Accepted empty mobility data"
+        );
 
         for field in ["dates", "values"] {
             let mut data = valid_data.clone();
