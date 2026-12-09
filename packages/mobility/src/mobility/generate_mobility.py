@@ -98,6 +98,11 @@ def generate_community_mobility(df: pl.DataFrame, community_weights: dict = COMM
     df = establish_time_window(df, min_date, max_date)
     validate_data(df, "community_mobility")
     df = bound_and_convert_mobility(df, "community_mobility")
+    # Multiple the mobility by negative one to invert the values for ixa-epi-covid
+    # itinerary modifiers 
+    df = df.with_columns(
+        (-1 * pl.col("community_mobility")).alias("community_mobility")
+    )
     return df
 
 
@@ -108,6 +113,11 @@ def generate_workplace_mobility(df: pl.DataFrame, min_date: pl.Date = None, max_
     df = establish_time_window(df, min_date, max_date)
     validate_data(df, "workplace_mobility")
     df = bound_and_convert_mobility(df, "workplace_mobility")
+    # Multiple the mobility by negative one to invert the values for ixa-epi-covid
+    # itinerary modifiers 
+    df = df.with_columns(
+        (-1 * pl.col("workplace_mobility")).alias("workplace_mobility")
+    )
     return df
 
 
