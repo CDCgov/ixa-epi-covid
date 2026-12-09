@@ -86,6 +86,8 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
         let working_population = self
             .get_data(WorkplaceMobilityDataPlugin)
             .get_working_population();
+        println!("Working population: {}", working_population);
+        println!("Value: {}, Previous value: {}", value, previous_value);
         match (value, previous_value) {
             // in this case more people will not be working than the previous day, so
             // we we need to sample people and set their mobility to false
@@ -93,44 +95,39 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
                 let decrease = v - p; // the probability someone will not be working
                 let people_to_not_work_count =
                     (decrease * working_population as f64).round() as usize;
-                println!(
-                    "value: {}, previous_value: {}, People to not work count: {}",
-                    value, previous_value, people_to_not_work_count
-                );
                 let people_to_not_work_sample = self.sample_entities(
                     WorkplaceMobilityRng,
                     with!(Person, WorkplaceMobility(true)),
                     people_to_not_work_count,
                 );
-                println!("People to not work sample: {:?}", people_to_not_work_sample);
                 for person in people_to_not_work_sample {
                     self.set_property::<Person, WorkplaceMobility>(
                         person,
                         WorkplaceMobility(false),
                     );
                 }
+                println!("People not working on day {}: {}", self.get_current_time(), self.query_entity_count(with!(Person, WorkplaceMobility(false))));
             }
             // in this case more people will be working than the previous day, so
             // we need to sample people and set their mobility to true
             (v, p) if v < p => {
                 let increase = p - v; // the probability someone will start working
                 let people_to_work_count = (increase * working_population as f64).round() as usize;
-                println!(
-                    "value: {}, previous_value: {}, People to work count: {}",
-                    value, previous_value, people_to_work_count
-                );
                 let people_to_work_sample = self.sample_entities(
                     WorkplaceMobilityRng,
                     with!(Person, WorkplaceMobility(false)),
                     people_to_work_count,
                 );
-                println!("People to work sample: {:?}", people_to_work_sample);
                 for person in people_to_work_sample {
                     self.set_property::<Person, WorkplaceMobility>(person, WorkplaceMobility(true));
                 }
+                println!("People not working on day {}: {}", self.get_current_time(), self.query_entity_count(with!(Person, WorkplaceMobility(false))));
+
             }
             (v, p) if v == p => {
                 // No change in mobility, do nothing
+                println!("People not working on day {}: {}", self.get_current_time(), self.query_entity_count(with!(Person, WorkplaceMobility(false))));
+
             }
             _ => {
                 // Unordered comparisons (NaN), do nothing.

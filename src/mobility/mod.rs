@@ -4,9 +4,9 @@ use ixa::{csv, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[allow(unused_imports)]
 use crate::{
-    ContextParametersExt, Params, error::ModelError,
-    mobility::community_mobility_modifier::ContextCommunityMobilityModifierExt,
+    ContextParametersExt, Params, error::ModelError, mobility::{community_mobility_modifier::ContextCommunityMobilityModifierExt, workplace_mobility::ContextWorkplaceMobilityExt},
 };
 
 pub mod community_mobility_modifier;
