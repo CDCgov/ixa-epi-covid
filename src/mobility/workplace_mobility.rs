@@ -1,4 +1,4 @@
-use ixa::{impl_derived_property, prelude::*};
+use ixa::{calendar::Date, impl_derived_property, prelude::*};
 use serde::Serialize;
 
 use crate::{
@@ -62,7 +62,7 @@ define_data_plugin!(
 );
 
 pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
-    fn set_workplace_mobility(&mut self, mobility: MobilityData) {
+    fn set_workplace_mobility(&mut self, mobility: MobilityData, start_date: Date) {
         let mut activity_matrix = [[0.0; SETTING_COUNT]; SETTING_COUNT];
         activity_matrix[SettingCategory::Work][SettingCategory::Home] = 1.0;
         let itinerary_transition_matrix =
@@ -73,21 +73,18 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
             SettingMembershipMethod::EventDriven,
         );
 
-        for (i, time) in mobility.times.iter().enumerate() {
-            // the value is multiplied by negative 1 to make it positive
-            let previous_value = if i == 0 { 0.0 } else { -mobility.values[i - 1] };
-            let value = -mobility.values[i];
-            self.add_plan(*time, move |context| {
+        let mut previous_value = 0.0;
+        for (date, &value) in mobility.dates.iter().zip(&mobility.values) {
+            self.add_plan(start_date.days_until(*date) as f64, move |context| {
                 context.update_workplace_mobility(value, previous_value);
             });
+            previous_value = value;
         }
     }
     fn update_workplace_mobility(&mut self, value: f64, previous_value: f64) {
         let working_population = self
             .get_data(WorkplaceMobilityDataPlugin)
             .get_working_population();
-        println!("Working population: {}", working_population);
-        println!("Value: {}, Previous value: {}", value, previous_value);
         match (value, previous_value) {
             // in this case more people will not be working than the previous day, so
             // we we need to sample people and set their mobility to false
@@ -106,7 +103,6 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
                         WorkplaceMobility(false),
                     );
                 }
-                println!("People not working on day {}: {}", self.get_current_time(), self.query_entity_count(with!(Person, WorkplaceMobility(false))));
             }
             // in this case more people will be working than the previous day, so
             // we need to sample people and set their mobility to true
@@ -121,16 +117,9 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
                 for person in people_to_work_sample {
                     self.set_property::<Person, WorkplaceMobility>(person, WorkplaceMobility(true));
                 }
-                println!("People not working on day {}: {}", self.get_current_time(), self.query_entity_count(with!(Person, WorkplaceMobility(false))));
-
-            }
-            (v, p) if v == p => {
-                // No change in mobility, do nothing
-                println!("People not working on day {}: {}", self.get_current_time(), self.query_entity_count(with!(Person, WorkplaceMobility(false))));
-
             }
             _ => {
-                // Unordered comparisons (NaN), do nothing.
+                // v == p or Unordered comparisons (NaN), do nothing. Unordered comparisons should not occur due to prior validation.
             }
         }
     }
@@ -144,7 +133,7 @@ mod test {
     use crate::itinerary_manager::ContextItineraryModifierExt;
     use crate::parameters::{GlobalParams, Params, SettingProperties};
     use crate::pop_reader::parser::{parse_fips_home_id, parse_fips_workplace_id};
-    use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
+    use crate::settings::{Itinerary, Person, SettingCategory, SettingCode, is_an_active_member};
     use ixa::HashMap;
 
     fn setup() -> Context {
@@ -187,6 +176,21 @@ mod test {
         for person in context.query_result_iterator(with!(Person, WorkplaceMobility(false))) {
             let itinerary = context.get_itinerary(person);
             assert_eq!(itinerary, non_working_expected.itinerary_ratios);
+        }
+    }
+
+    fn check_setting_membership(context: &mut Context, workplace_code: SettingCode) {
+        for person in context
+            .query_result_iterator(with!(Person, WorkplaceMobility(true)))
+            .collect::<Vec<EntityId<Person>>>()
+        {
+            assert!(is_an_active_member(context, person, workplace_code));
+        }
+        for person in context
+            .query_result_iterator(with!(Person, WorkplaceMobility(false)))
+            .collect::<Vec<EntityId<Person>>>()
+        {
+            assert!(!is_an_active_member(context, person, workplace_code));
         }
     }
 
@@ -263,6 +267,7 @@ mod test {
     #[test]
     fn test_set_workplace_mobility() {
         let mut context = setup();
+        let start_date = Date::new(2024, 6, 1).unwrap();
         let workplace_code = SettingCode(parse_fips_workplace_id(b"16037960200003").unwrap().1);
         let home_code = SettingCode(parse_fips_home_id(b"16037960200002").unwrap().1);
         let community_code = home_code.extract_community();
@@ -291,15 +296,15 @@ mod test {
         }
 
         let mobility_data: MobilityData = MobilityData {
-            times: vec![0.0, 1.0, 2.0, 3.0],
             dates: vec![
-                "2024-06-01".to_owned(),
-                "2024-06-02".to_owned(),
-                "2024-06-03".to_owned(),
+                Date::new(2024, 6, 1).unwrap(),
+                Date::new(2024, 6, 2).unwrap(),
+                Date::new(2024, 6, 3).unwrap(),
+                Date::new(2024, 6, 4).unwrap(),
             ],
-            values: vec![0.0, -0.4, -0.5, -0.1],
+            values: vec![0.0, 0.4, 0.5, 0.1],
         };
-        context.set_workplace_mobility(mobility_data);
+        context.set_workplace_mobility(mobility_data, start_date);
         context.add_plan(1.0, move |context| {
             assert_eq!(
                 context.query_entity_count(with!(Person, WorkplaceMobility(true))),
@@ -310,6 +315,7 @@ mod test {
                 4
             );
             check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
+            check_setting_membership(context, workplace_code);
         });
         context.add_plan(2.0, move |context| {
             assert_eq!(
@@ -321,6 +327,7 @@ mod test {
                 5
             );
             check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
+            check_setting_membership(context, workplace_code);
         });
         context.add_plan(3.0, move |context| {
             assert_eq!(
@@ -332,6 +339,7 @@ mod test {
                 1
             );
             check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
+            check_setting_membership(context, workplace_code);
         });
         context.execute();
     }

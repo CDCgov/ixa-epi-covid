@@ -108,6 +108,8 @@ pub fn init(context: &mut Context) -> Result<(), ModelError> {
         mobility,
         ..
     } = context.get_params();
+    let start_date = *start_date;
+    let max_time = *max_time;
     if let Some(mobility) = mobility {
         let community_mobility =
             read_mobility_data(&mobility.community_file, mobility.scale, *start_date)?;
