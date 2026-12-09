@@ -9,12 +9,23 @@ use crate::{
 
 pub trait ContextCommunityMobilityExt: PluginContext + ContextSettingExt {
     fn set_community_mobility(&mut self, mobility: MobilityData, start_date: Date) {
-        for (date, &value) in mobility.dates.iter().zip(&mobility.values) {
-            self.add_plan(start_date.days_until(*date) as f64, move |context| {
+        let updates = mobility.dates.into_iter().zip(mobility.values);
+        self.schedule_next_mobility(updates, start_date);
+    }
+
+    fn schedule_next_mobility(
+        &mut self,
+        mut updates: impl Iterator<Item = (Date, f64)> + 'static,
+        start_date: Date,
+    ) {
+        if let Some((date, value)) = updates.next() {
+            self.add_plan(start_date.days_until(date) as f64, move |context| {
                 context.update_community_mobility(value);
+                context.schedule_next_mobility(updates, start_date);
             });
         }
     }
+
     fn update_community_mobility(&mut self, value: f64) {
         let mut activity_matrix = [[0.0; SETTING_COUNT]; SETTING_COUNT];
         activity_matrix[SettingCategory::Community][SettingCategory::Home] = value;
@@ -39,7 +50,7 @@ mod test {
     use crate::school_calendar::{SchoolCalendarModifier, SchoolCalendarModifierType};
     use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
     use crate::{Age, school_calendar};
-    use ixa::{HashMap, assert_almost_eq};
+    use ixa::{ExecutionPhase, HashMap, assert_almost_eq};
 
     fn setup() -> Context {
         let mut context = Context::new();
@@ -145,33 +156,45 @@ mod test {
             values: vec![0.0, 0.4, 0.5, 0.1],
         };
         context.set_community_mobility(mobility_data, Date::new(2020, 1, 1).unwrap());
-        context.add_plan(1.0, move |context| {
-            for (actual, expected) in context
-                .get_itinerary(p1)
-                .iter()
-                .zip([0.38, 0.0, 0.5, 0.12].iter())
-            {
-                assert_almost_eq!(*actual, *expected, 1e-6);
-            }
-        });
-        context.add_plan(2.0, move |context| {
-            for (actual, expected) in context
-                .get_itinerary(p1)
-                .iter()
-                .zip([0.4, 0.0, 0.5, 0.1].iter())
-            {
-                assert_almost_eq!(*actual, *expected, 1e-6);
-            }
-        });
-        context.add_plan(3.0, move |context| {
-            for (actual, expected) in context
-                .get_itinerary(p1)
-                .iter()
-                .zip([0.32, 0.0, 0.5, 0.18].iter())
-            {
-                assert_almost_eq!(*actual, *expected, 1e-6);
-            }
-        });
+        context.add_plan_with_phase(
+            1.0,
+            move |context| {
+                for (actual, expected) in context
+                    .get_itinerary(p1)
+                    .iter()
+                    .zip([0.38, 0.0, 0.5, 0.12].iter())
+                {
+                    assert_almost_eq!(*actual, *expected, 1e-6);
+                }
+            },
+            ExecutionPhase::Last,
+        );
+        context.add_plan_with_phase(
+            2.0,
+            move |context| {
+                for (actual, expected) in context
+                    .get_itinerary(p1)
+                    .iter()
+                    .zip([0.4, 0.0, 0.5, 0.1].iter())
+                {
+                    assert_almost_eq!(*actual, *expected, 1e-6);
+                }
+            },
+            ExecutionPhase::Last,
+        );
+        context.add_plan_with_phase(
+            3.0,
+            move |context| {
+                for (actual, expected) in context
+                    .get_itinerary(p1)
+                    .iter()
+                    .zip([0.32, 0.0, 0.5, 0.18].iter())
+                {
+                    assert_almost_eq!(*actual, *expected, 1e-6);
+                }
+            },
+            ExecutionPhase::Last,
+        );
         context.execute();
     }
 
@@ -202,77 +225,105 @@ mod test {
         };
         context.set_community_mobility(mobility_data, Date::new(2020, 1, 1).unwrap());
         school_calendar::init(&mut context);
-        context.add_plan(1.0, move |context| {
-            for (actual, expected) in context
-                .get_itinerary(p1)
-                .iter()
-                .zip([0.4, 0.0, 0.5, 0.1].iter())
-            {
-                assert_almost_eq!(*actual, *expected, 1e-6);
-            }
-        });
-        context.add_plan(2.0, move |context| {
-            for (actual, expected) in context
-                .get_itinerary(p1)
-                .iter()
-                .zip([0.4, 0.0, 0.5, 0.1].iter())
-            {
-                assert_almost_eq!(*actual, *expected, 1e-6);
-            }
-        });
-        context.add_plan(3.0, move |context| {
-            // weekend is also active
-            // weekends move 50% of time in school to home and 50% to the community
-            // the community mobility will move 50% of 0.1 and 50% of the 0.25 added to community
-            // from the weekends
-            for (actual, expected) in context
-                .get_itinerary(p1)
-                .iter()
-                .zip([0.775, 0.0, 0.0, 0.225].iter())
-            {
-                assert_almost_eq!(*actual, *expected, 1e-6);
-            }
-        });
-        context.add_plan(4.0, move |context| {
-            // weekend is also active
-            // weekends move 50% of time in school to home and 50% to the community
-            // the community mobility will move 50% of 0.1 and 50% of the 0.25 added to community
-            // from the weekends
-            for (actual, expected) in context
-                .get_itinerary(p1)
-                .iter()
-                .zip([0.775, 0.0, 0.0, 0.225].iter())
-            {
-                assert_almost_eq!(*actual, *expected, 1e-6);
-            }
-        });
-        context.add_plan(5.0, move |context| {
-            for (actual, expected) in context
-                .get_itinerary(p1)
-                .iter()
-                .zip([0.4, 0.0, 0.5, 0.1].iter())
-            {
-                assert_almost_eq!(*actual, *expected, 1e-6);
-            }
-        });
-        context.add_plan(6.0, move |context| {
-            for (actual, expected) in context
-                .get_itinerary(p1)
-                .iter()
-                .zip([0.4, 0.0, 0.5, 0.1].iter())
-            {
-                assert_almost_eq!(*actual, *expected, 1e-6);
-            }
-        });
-        context.add_plan(7.0, move |context| {
-            for (actual, expected) in context
-                .get_itinerary(p1)
-                .iter()
-                .zip([0.4, 0.0, 0.5, 0.1].iter())
-            {
-                assert_almost_eq!(*actual, *expected, 1e-6);
-            }
-        });
+        context.add_plan_with_phase(
+            1.0,
+            move |context| {
+                for (actual, expected) in context
+                    .get_itinerary(p1)
+                    .iter()
+                    .zip([0.4, 0.0, 0.5, 0.1].iter())
+                {
+                    assert_almost_eq!(*actual, *expected, 1e-6);
+                }
+            },
+            ExecutionPhase::Last,
+        );
+        context.add_plan_with_phase(
+            2.0,
+            move |context| {
+                for (actual, expected) in context
+                    .get_itinerary(p1)
+                    .iter()
+                    .zip([0.4, 0.0, 0.5, 0.1].iter())
+                {
+                    assert_almost_eq!(*actual, *expected, 1e-6);
+                }
+            },
+            ExecutionPhase::Last,
+        );
+        context.add_plan_with_phase(
+            3.0,
+            move |context| {
+                // weekend is also active
+                // weekends move 50% of time in school to home and 50% to the community
+                // the community mobility will move 50% of 0.1 and 50% of the 0.25 added to community
+                // from the weekends
+                for (actual, expected) in context
+                    .get_itinerary(p1)
+                    .iter()
+                    .zip([0.775, 0.0, 0.0, 0.225].iter())
+                {
+                    assert_almost_eq!(*actual, *expected, 1e-6);
+                }
+            },
+            ExecutionPhase::Last,
+        );
+        context.add_plan_with_phase(
+            4.0,
+            move |context| {
+                // weekend is also active
+                // weekends move 50% of time in school to home and 50% to the community
+                // the community mobility will move 50% of 0.1 and 50% of the 0.25 added to community
+                // from the weekends
+                for (actual, expected) in context
+                    .get_itinerary(p1)
+                    .iter()
+                    .zip([0.775, 0.0, 0.0, 0.225].iter())
+                {
+                    assert_almost_eq!(*actual, *expected, 1e-6);
+                }
+            },
+            ExecutionPhase::Last,
+        );
+        context.add_plan_with_phase(
+            5.0,
+            move |context| {
+                for (actual, expected) in context
+                    .get_itinerary(p1)
+                    .iter()
+                    .zip([0.4, 0.0, 0.5, 0.1].iter())
+                {
+                    assert_almost_eq!(*actual, *expected, 1e-6);
+                }
+            },
+            ExecutionPhase::Last,
+        );
+        context.add_plan_with_phase(
+            6.0,
+            move |context| {
+                for (actual, expected) in context
+                    .get_itinerary(p1)
+                    .iter()
+                    .zip([0.4, 0.0, 0.5, 0.1].iter())
+                {
+                    assert_almost_eq!(*actual, *expected, 1e-6);
+                }
+            },
+            ExecutionPhase::Last,
+        );
+        context.add_plan_with_phase(
+            7.0,
+            move |context| {
+                for (actual, expected) in context
+                    .get_itinerary(p1)
+                    .iter()
+                    .zip([0.4, 0.0, 0.5, 0.1].iter())
+                {
+                    assert_almost_eq!(*actual, *expected, 1e-6);
+                }
+            },
+            ExecutionPhase::Last,
+        );
         context.execute();
     }
 }

@@ -350,6 +350,17 @@ fn validate_inputs(parameters: &Params) -> Result<(), Box<dyn std::error::Error 
         mobility.validate()?;
     }
 
+    for intervention in &parameters.interventions {
+        if (intervention.modifier == Modifier::CommunityMobilityReduction
+            || intervention.modifier == Modifier::WorkplaceMobilityReduction)
+            && parameters.mobility.is_some()
+        {
+            return Err(Box::new(ModelError::ModelError(
+                "Workplace and community mobility reduction interventions cannot be used when mobility data is provided.".to_string(),
+            )));
+        }
+    }
+
     Ok(())
 }
 
