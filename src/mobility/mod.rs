@@ -47,9 +47,9 @@ impl MobilityData {
                 "Mobility dates must cover the full simulation horizon".to_string(),
             ));
         }
-        if !self.values.iter().all(|value| (-1.0..=0.0).contains(value)) {
+        if !self.values.iter().all(|value| (0.0..=1.0).contains(value)) {
             return Err(ModelError::ModelError(
-                "Mobility values must be between -1 and 0 inclusive".to_string(),
+                "Mobility values must be between 0 and 1 inclusive".to_string(),
             ));
         }
         Ok(())
@@ -165,9 +165,9 @@ mod test {
     #[test]
     fn test_load_community_mobility() {
         let community_csv =
-            String::from("date,value\n2020-01-01,-0.1\n2020-01-02,-0.2\n2020-01-03,-0.3\n");
+            String::from("date,value\n2020-01-01,0.1\n2020-01-02,0.2\n2020-01-03,0.3\n");
         let workplace_csv =
-            String::from("date,value\n2020-01-01,-0.2\n2020-01-02,-0.3\n2020-01-03,-0.4\n");
+            String::from("date,value\n2020-01-01,0.2\n2020-01-02,0.3\n2020-01-03,0.4\n");
         let community_file = persist_tmp_csv(&community_csv);
         let workplace_file = persist_tmp_csv(&workplace_csv);
         let mut context = setup_context(1.0, community_file, workplace_file);
@@ -178,7 +178,7 @@ mod test {
                 Date::new(2020, 1, 2).unwrap(),
                 Date::new(2020, 1, 3).unwrap(),
             ],
-            values: vec![-0.1, -0.2, -0.3],
+            values: vec![0.1, 0.2, 0.3],
         };
         let (mobility_data, _start_date) = load_community_mobility_data(&mut context).unwrap();
         assert_eq!(mobility_data.dates, expected_mobility_data.dates);
@@ -195,7 +195,7 @@ mod test {
                 Date::new(2020, 1, 2).unwrap(),
                 Date::new(2020, 1, 3).unwrap(),
             ],
-            values: vec![-1.0, -0.5, 0.0],
+            values: vec![0.0, 0.5, 1.0],
         };
         assert!(valid_data.validate(max_time, start_date).is_ok());
 
@@ -247,7 +247,7 @@ mod test {
             "Rejected strictly increasing dates with a gap"
         );
 
-        for value in [-1.1, 0.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        for value in [-0.1, 1.1, f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
             let mut data = valid_data.clone();
             data.values[1] = value;
             assert!(
@@ -285,7 +285,7 @@ mod test {
     #[test]
     fn test_read_mobility_data() {
         let mut file = NamedTempFile::new().unwrap();
-        file.write_all(b"date,value\n2020-01-01,-1.0\n2020-01-02,-0.5\n2020-01-03,0.0\n")
+        file.write_all(b"date,value\n2020-01-01,1.0\n2020-01-02,0.5\n2020-01-03,0.0\n")
             .unwrap();
         let start_date = Date::new(2020, 1, 1).unwrap();
         let data = read_mobility_data(&file.path().to_path_buf(), 0.5, start_date).unwrap();
@@ -298,13 +298,13 @@ mod test {
                 Date::new(2020, 1, 3).unwrap()
             ]
         );
-        assert_eq!(data.values, vec![-0.5, -0.25, 0.0]);
+        assert_eq!(data.values, vec![0.5, 0.25, 0.0]);
     }
 
     #[test]
     fn test_read_mobility_data_later_start_date() {
         let mut file = NamedTempFile::new().unwrap();
-        file.write_all(b"date,value\n2020-01-01,-1.0\n2020-01-02,-0.5\n2020-01-03,0.0\n")
+        file.write_all(b"date,value\n2020-01-01,1.0\n2020-01-02,0.5\n2020-01-03,0.0\n")
             .unwrap();
         let start_date = Date::new(2020, 1, 3).unwrap();
         let data = read_mobility_data(&file.path().to_path_buf(), 0.5, start_date).unwrap();
