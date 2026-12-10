@@ -3,11 +3,11 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::{fmt::Debug, path::PathBuf};
 
+use crate::calendar::{CalendarModifier, CalendarModifierType};
 use crate::error::ModelError;
 use crate::infection_importation::ImportCasesFromFile;
 use crate::intervention_manager::{Intervention, InterventionModifierSpecification, Modifier};
 use crate::reports::ReportParams;
-use crate::school_calendar::{SchoolCalendarModifier, SchoolCalendarModifierType};
 use crate::settings::SettingCategory;
 use crate::symptom_status_manager::SymptomDelayDistLogNormParams;
 
@@ -92,8 +92,8 @@ pub struct Params {
     pub settings_properties: HashMap<SettingCategory, SettingProperties>,
     /// ratios used to initialize individuals itineraries by setting type.
     pub itinerary_ratios: HashMap<SettingCategory, f64>,
-    /// Vector of modifiers that impacting school itineraries
-    pub school_calendar: Vec<SchoolCalendarModifier>,
+    /// Vector of modifiers that impacting school and workplace itineraries
+    pub calendar: Vec<CalendarModifier>,
     /// Parameters defining default itinerary modifiers
     pub default_modifiers: HashMap<Modifier, InterventionModifierSpecification>,
     /// Parameters defining interventions
@@ -288,33 +288,34 @@ fn validate_inputs(parameters: &Params) -> Result<(), Box<dyn std::error::Error 
         )));
     }
 
-    let mut unique_school_calendar_modifiers: Vec<SchoolCalendarModifier> = Vec::new();
-    for school_calendar_modifier in &parameters.school_calendar {
-        let modifier_params = school_calendar_modifier.clone();
+    let mut unique_calendar_modifiers: Vec<CalendarModifier> = Vec::new();
+    for calendar_modifier in &parameters.calendar {
+        let modifier_params = calendar_modifier.clone();
         modifier_params.validate()?;
-        for unique_modifier in &unique_school_calendar_modifiers {
-            if school_calendar_modifier == unique_modifier {
+        for unique_modifier in &unique_calendar_modifiers {
+            if calendar_modifier == unique_modifier {
                 return Err(Box::new(ModelError::ModelError(
                     "Duplicate school calendar modifiers are not allowed.".to_string(),
                 )));
             }
-            if school_calendar_modifier.modifier == SchoolCalendarModifierType::Weekend
-                && unique_modifier.modifier == SchoolCalendarModifierType::Weekend
+            if calendar_modifier.modifier == CalendarModifierType::Weekend
+                && unique_modifier.modifier == CalendarModifierType::Weekend
+                && calendar_modifier.group == unique_modifier.group
             {
                 return Err(Box::new(ModelError::ModelError(
-                    "Only one weekend modifier is allowed.".to_string(),
+                    "Only one weekend modifier is allowed for each group".to_string(),
                 )));
             }
-            if school_calendar_modifier.modifier != SchoolCalendarModifierType::Weekend
+            if calendar_modifier.modifier != CalendarModifierType::Weekend
                 && modifier_params.deactivates_at.is_none()
             {
                 return Err(Box::new(ModelError::ModelError(
-                    "deactivates_at must be specified for non-weekend school calendar modifiers"
+                    "deactivates_at must be specified for non-weekend calendar modifiers"
                         .to_string(),
                 )));
             }
         }
-        unique_school_calendar_modifiers.push(school_calendar_modifier.clone());
+        unique_calendar_modifiers.push(calendar_modifier.clone());
     }
 
     let mut default_modifier_types = HashSet::new();
@@ -464,7 +465,7 @@ impl Default for Params {
             },
             settings_properties: HashMap::new(),
             itinerary_ratios: HashMap::new(),
-            school_calendar: Vec::new(),
+            calendar: Vec::new(),
             default_modifiers: HashMap::new(),
             interventions: Vec::new(),
             prevalence_report: ReportParams {
