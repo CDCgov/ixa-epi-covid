@@ -6,10 +6,10 @@ use std::path::PathBuf;
 
 use crate::{
     ContextParametersExt, Params, error::ModelError,
-    mobility::community_mobility::ContextCommunityMobilityExt,
+    mobility::community_mobility_modifier::ContextCommunityMobilityModifierExt,
 };
 
-pub mod community_mobility;
+pub mod community_mobility_modifier;
 
 #[calendar]
 #[derive(Debug, Clone)]
@@ -111,7 +111,7 @@ pub fn init(context: &mut Context) -> Result<(), ModelError> {
         let community_mobility =
             read_mobility_data(&mobility.community_file, mobility.scale, *start_date)?;
         community_mobility.validate(*max_time, *start_date)?;
-        context.set_community_mobility(community_mobility, *start_date);
+        context.set_community_mobility_modifier(community_mobility);
     }
     Ok(())
 }
