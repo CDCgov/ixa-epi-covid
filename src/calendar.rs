@@ -4,7 +4,10 @@ use crate::{
     itinerary_modifiers::{
         AcceptanceFunction, ItineraryTransitionMatrix, create_itinerary_transition_matrix,
     },
-    settings::{ContextSettingExt, Itinerary, Person, SettingCategory, SettingMembershipMethod},
+    settings::{
+        ContextSettingExt, Itinerary, Person, SETTING_COUNT, SettingCategory,
+        SettingMembershipMethod,
+    },
 };
 use ixa::{impl_derived_property, prelude::*};
 use serde::{Deserialize, Serialize};
@@ -16,23 +19,31 @@ impl_derived_property!(Student, Person, [Itinerary], [], |itinerary| {
     Student(itinerary.setting_ids[SettingCategory::School].is_some())
 });
 
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub struct Worker(pub bool);
+
+impl_derived_property!(Worker, Person, [Itinerary], [], |itinerary| {
+    Worker(itinerary.setting_ids[SettingCategory::Work].is_some())
+});
+
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
-pub enum SchoolCalendarModifierType {
+pub enum CalendarModifierType {
     Weekend,
     SummerBreak,
     HolidayBreak,
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
-pub struct SchoolCalendarModifier {
-    pub modifier: SchoolCalendarModifierType,
+pub struct CalendarModifier {
+    pub group: SettingCategory,
+    pub modifier: CalendarModifierType,
     pub activates_at: f64,
-    pub prop_school_time_to_home: f64,
-    pub prop_school_time_to_comm: f64,
+    pub prop_time_to_home: f64,
+    pub prop_time_to_comm: f64,
     pub deactivates_at: Option<f64>,
 }
 
-impl SchoolCalendarModifier {
+impl CalendarModifier {
     pub fn validate(&self) -> Result<(), ModelError> {
         if self.activates_at < 0.0 {
             return Err(ModelError::ModelError(
@@ -46,107 +57,106 @@ impl SchoolCalendarModifier {
                 "deactivates_at must be >= activates_at".to_string(),
             ));
         }
-        if self.prop_school_time_to_home < 0.0 || self.prop_school_time_to_home > 1.0 {
+        if self.prop_time_to_home < 0.0 || self.prop_time_to_home > 1.0 {
             return Err(ModelError::ModelError(
-                "prop_school_time_to_home must be in [0.0, 1.0]".to_string(),
+                "prop_time_to_home must be in [0.0, 1.0]".to_string(),
             ));
         }
-        if self.prop_school_time_to_comm < 0.0 || self.prop_school_time_to_comm > 1.0 {
+        if self.prop_time_to_comm < 0.0 || self.prop_time_to_comm > 1.0 {
             return Err(ModelError::ModelError(
-                "prop_school_time_to_comm must be in [0.0, 1.0]".to_string(),
+                "prop_time_to_comm must be in [0.0, 1.0]".to_string(),
             ));
         }
-        if self.prop_school_time_to_home + self.prop_school_time_to_comm > 1.0 {
+        if self.prop_time_to_home + self.prop_time_to_comm > 1.0 {
             return Err(ModelError::ModelError(
-                "prop_school_time_to_home + prop_school_time_to_comm must be <= 1.0".to_string(),
+                "prop_time_to_home + prop_time_to_comm must be <= 1.0".to_string(),
             ));
         }
         Ok(())
     }
 }
 
-impl PartialEq for SchoolCalendarModifier {
+impl PartialEq for CalendarModifier {
     fn eq(&self, other: &Self) -> bool {
         self.activates_at.to_bits() == other.activates_at.to_bits()
-            && self.prop_school_time_to_home.to_bits() == other.prop_school_time_to_home.to_bits()
-            && self.prop_school_time_to_comm.to_bits() == other.prop_school_time_to_comm.to_bits()
+            && self.prop_time_to_home.to_bits() == other.prop_time_to_home.to_bits()
+            && self.prop_time_to_comm.to_bits() == other.prop_time_to_comm.to_bits()
             && match (self.deactivates_at, other.deactivates_at) {
                 (Some(a), Some(b)) => a.to_bits() == b.to_bits(),
                 (None, None) => true,
                 _ => false,
             }
             && self.modifier == other.modifier
+            && self.group == other.group
     }
 }
 
-impl Eq for SchoolCalendarModifier {}
+impl Eq for CalendarModifier {}
 
-pub fn init(context: &mut Context) {
-    let Params {
-        school_calendar, ..
-    } = context.get_params().clone();
-    for modifier in school_calendar {
-        let itinerary_modifier = define_school_calendar_itinerary_modifier(&modifier).unwrap();
-        context.setup_itinerary_modifier(
-            Student(true),
-            itinerary_modifier,
-            SettingMembershipMethod::None,
-        );
-    }
-}
+pub fn init(context: &mut Context) -> Result<(), ModelError> {
+    let Params { calendar, .. } = context.get_params().clone();
+    for modifier in calendar {
+        let matrix = define_calendar_itinerary_modifier(&modifier)?;
 
-fn define_school_calendar_itinerary_modifier(
-    school_calendar_modifier: &SchoolCalendarModifier,
-) -> Result<ItineraryTransitionMatrix, ModelError> {
-    let params = school_calendar_modifier.clone();
-    let matrix = [
-        [0.0, 0.0, 0.0, 0.0],
-        [0.0, 0.0, 0.0, 0.0],
-        [
-            params.prop_school_time_to_home,
-            0.0,
-            0.0,
-            params.prop_school_time_to_comm,
-        ],
-        [0.0, 0.0, 0.0, 0.0],
-    ];
-
-    match params.modifier {
-        SchoolCalendarModifierType::Weekend => {
-            let activates_at = params.activates_at;
-            let acceptance: AcceptanceFunction = Box::new(move |context, _person_id| {
-                context.get_current_time() % 7.0 >= activates_at
-                    && context.get_current_time() % 7.0 < activates_at + 2.0
-            });
-            Ok(create_itinerary_transition_matrix(
-                Some(matrix),
-                None,
-                Some(acceptance),
-            ))
-        }
-        _ => {
-            let activates_at = params.activates_at;
-            let deactivates_at = params.deactivates_at;
-            if let Some(deactivates_at) = deactivates_at {
-                let acceptance: AcceptanceFunction = Box::new(move |context, _person_id| {
-                    context.get_current_time() % 365.0 >= activates_at
-                        && context.get_current_time() % 365.0 < deactivates_at
-                });
-                Ok(create_itinerary_transition_matrix(
-                    Some(matrix),
-                    None,
-                    Some(acceptance),
-                ))
-            } else {
-                Err(ModelError::ModelError(
-                    "deactivates_at must be specified for non-weekend school calendar modifiers"
-                        .to_string(),
-                ))
+        match modifier.group {
+            SettingCategory::School => {
+                context.setup_itinerary_modifier(
+                    Student(true),
+                    matrix,
+                    SettingMembershipMethod::None,
+                );
+            }
+            SettingCategory::Work => {
+                context.setup_itinerary_modifier(
+                    Worker(true),
+                    matrix,
+                    SettingMembershipMethod::None,
+                );
+            }
+            _ => {
+                return Err(ModelError::ModelError(
+                    "Unsupported calendar modifier group".to_string(),
+                ));
             }
         }
     }
+    Ok(())
 }
 
+fn define_calendar_itinerary_modifier(
+    modifier: &CalendarModifier,
+) -> Result<ItineraryTransitionMatrix, ModelError> {
+    modifier.validate()?;
+
+    let mut matrix = [[0.0; SETTING_COUNT]; SETTING_COUNT];
+    matrix[modifier.group][SettingCategory::Home] = modifier.prop_time_to_home;
+    matrix[modifier.group][SettingCategory::Community] = modifier.prop_time_to_comm;
+
+    let start = modifier.activates_at;
+    let (period, end) = match modifier.modifier {
+        CalendarModifierType::Weekend => (7.0, start + 2.0),
+        CalendarModifierType::SummerBreak | CalendarModifierType::HolidayBreak => {
+            let end = modifier.deactivates_at.ok_or_else(|| {
+                ModelError::ModelError(
+                    "deactivates_at is required for non-weekend modifiers".into(),
+                )
+            })?;
+
+            (365.0, end)
+        }
+    };
+
+    let acceptance: AcceptanceFunction = Box::new(move |context, _person_id| {
+        let time = context.get_current_time() % period;
+        (start..end).contains(&time)
+    });
+
+    Ok(create_itinerary_transition_matrix(
+        Some(matrix),
+        None,
+        Some(acceptance),
+    ))
+}
 #[cfg(test)]
 mod test {
     use std::cell::RefCell;
@@ -156,7 +166,7 @@ mod test {
     use crate::Age;
     use crate::itinerary_manager::ContextItineraryModifierExt;
     use crate::parameters::{GlobalParams, Params, SettingProperties};
-    use crate::pop_reader::parser::parse_fips_school_id;
+    use crate::pop_reader::parser::{parse_fips_school_id, parse_fips_workplace_id};
     use crate::setting_code::SettingCode;
     use crate::settings::SettingCategory;
     use ixa::{ExecutionPhase, HashMap};
@@ -165,7 +175,11 @@ mod test {
         SettingCode(parse_fips_school_id(school_id).unwrap().1)
     }
 
-    fn setup(school_calendar_modifier: Vec<SchoolCalendarModifier>) -> Context {
+    fn make_work_id(work_id: &[u8]) -> SettingCode {
+        SettingCode(parse_fips_workplace_id(work_id).unwrap().1)
+    }
+
+    fn setup(calendar_modifier: Vec<CalendarModifier>) -> Context {
         let mut context = Context::new();
         let parameters = Params {
             // We need to specify an itinerary split here even though we don't draw people from
@@ -187,29 +201,41 @@ mod test {
                 (SettingCategory::Work, 0.25),
                 (SettingCategory::Community, 0.25),
             ]),
-            school_calendar: school_calendar_modifier.clone(),
+            calendar: calendar_modifier.clone(),
             ..Default::default()
         };
         context
             .set_global_property_value(GlobalParams, parameters)
             .unwrap();
         crate::settings::init(&mut context).unwrap();
-        crate::school_calendar::init(&mut context);
+        crate::calendar::init(&mut context).unwrap();
         context
     }
 
     #[test]
     fn test_weekend_conditions() {
-        let mut context = setup(vec![SchoolCalendarModifier {
-            modifier: SchoolCalendarModifierType::Weekend,
-            activates_at: 3.0,
-            prop_school_time_to_home: 0.5,
-            prop_school_time_to_comm: 0.5,
-            deactivates_at: None,
-        }]);
+        let mut context = setup(vec![
+            CalendarModifier {
+                group: SettingCategory::School,
+                modifier: CalendarModifierType::Weekend,
+                activates_at: 3.0,
+                prop_time_to_home: 0.5,
+                prop_time_to_comm: 0.5,
+                deactivates_at: None,
+            },
+            CalendarModifier {
+                group: SettingCategory::Work,
+                modifier: CalendarModifierType::Weekend,
+                activates_at: 3.0,
+                prop_time_to_home: 0.5,
+                prop_time_to_comm: 0.5,
+                deactivates_at: None,
+            },
+        ]);
         let weekend = Rc::new(RefCell::new(0));
         let weekday = Rc::new(RefCell::new(0));
         let school_code = make_school_id(b"16037960200002");
+        let work_code = make_work_id(b"16037960200002");
         let p1 = context.add_entity(with!(Person, Age(10))).unwrap();
         context.set_property(
             p1,
@@ -218,14 +244,29 @@ mod test {
                 itinerary_ratios: [0.3, 0.0, 0.5, 0.2],
             },
         );
+        let p2 = context.add_entity(with!(Person, Age(30))).unwrap();
+        context.set_property(
+            p2,
+            Itinerary {
+                setting_ids: [None, Some(work_code), None, None],
+                itinerary_ratios: [0.3, 0.5, 0.0, 0.2],
+            },
+        );
         for i in 0..20 {
             let weekend_clone: Rc<RefCell<usize>> = Rc::clone(&weekend);
             let weekday_clone: Rc<RefCell<usize>> = Rc::clone(&weekday);
             context.add_plan(i as f64, move |context| {
-                let itinerary = context.get_itinerary(p1);
-                if itinerary == [0.3, 0.0, 0.5, 0.2] {
+                let itinerary_school = context.get_itinerary(p1);
+                if itinerary_school == [0.3, 0.0, 0.5, 0.2] {
                     *weekday_clone.borrow_mut() += 1;
-                } else if itinerary == [0.55, 0.0, 0.0, 0.45] {
+                } else if itinerary_school == [0.55, 0.0, 0.0, 0.45] {
+                    *weekend_clone.borrow_mut() += 1;
+                }
+
+                let itinerary_work = context.get_itinerary(p2);
+                if itinerary_work == [0.3, 0.5, 0.0, 0.2] {
+                    *weekday_clone.borrow_mut() += 1;
+                } else if itinerary_work == [0.55, 0.0, 0.0, 0.45] {
                     *weekend_clone.borrow_mut() += 1;
                 }
             });
@@ -237,17 +278,19 @@ mod test {
         let observed_weekday = *weekday.borrow();
         // weekend starts on day 3, 10, and 17
         // weekend ends on day 4, 11, and 18
-        assert_eq!(observed_weekend, 6);
-        assert_eq!(observed_weekday, 14);
+        // there are two people contributing to the counts
+        assert_eq!(observed_weekend, 6 * 2);
+        assert_eq!(observed_weekday, 14 * 2);
     }
 
     #[test]
     fn test_non_weekend_conditions() {
-        let mut context = setup(vec![SchoolCalendarModifier {
-            modifier: SchoolCalendarModifierType::SummerBreak,
+        let mut context = setup(vec![CalendarModifier {
+            group: SettingCategory::School,
+            modifier: CalendarModifierType::SummerBreak,
             activates_at: 3.0,
-            prop_school_time_to_home: 0.5,
-            prop_school_time_to_comm: 0.5,
+            prop_time_to_home: 0.5,
+            prop_time_to_comm: 0.5,
             deactivates_at: Some(5.0),
         }]);
         let summer_break = Rc::new(RefCell::new(0));
@@ -284,63 +327,69 @@ mod test {
     }
 
     #[test]
-    fn test_school_calendar_modifier_validation() {
+    fn test_calendar_modifier_validation() {
         // Test valid modifier
-        let valid_modifier = SchoolCalendarModifier {
-            modifier: SchoolCalendarModifierType::Weekend,
+        let valid_modifier = CalendarModifier {
+            group: SettingCategory::School,
+            modifier: CalendarModifierType::Weekend,
             activates_at: 1.0,
-            prop_school_time_to_home: 0.5,
-            prop_school_time_to_comm: 0.3,
+            prop_time_to_home: 0.5,
+            prop_time_to_comm: 0.3,
             deactivates_at: Some(2.0),
         };
         assert!(valid_modifier.validate().is_ok());
 
         // Test negative activates_at
-        let neg_start = SchoolCalendarModifier {
-            modifier: SchoolCalendarModifierType::Weekend,
+        let neg_start = CalendarModifier {
+            group: SettingCategory::School,
+            modifier: CalendarModifierType::Weekend,
             activates_at: -1.0,
-            prop_school_time_to_home: 0.5,
-            prop_school_time_to_comm: 0.3,
+            prop_time_to_home: 0.5,
+            prop_time_to_comm: 0.3,
             deactivates_at: None,
         };
         assert!(neg_start.validate().is_err());
 
         // Test deactivates_at < activates_at
-        let invalid_end = SchoolCalendarModifier {
-            modifier: SchoolCalendarModifierType::SummerBreak,
+        let invalid_end = CalendarModifier {
+            group: SettingCategory::School,
+            modifier: CalendarModifierType::SummerBreak,
             activates_at: 5.0,
-            prop_school_time_to_home: 0.5,
-            prop_school_time_to_comm: 0.3,
+            prop_time_to_home: 0.5,
+            prop_time_to_comm: 0.3,
             deactivates_at: Some(2.0),
         };
         assert!(invalid_end.validate().is_err());
 
         // Test prop_school_time_to_home > 1.0
-        let high_home = SchoolCalendarModifier {
-            modifier: SchoolCalendarModifierType::HolidayBreak,
+        let high_home = CalendarModifier {
+            group: SettingCategory::School,
+            modifier: CalendarModifierType::HolidayBreak,
             activates_at: 1.0,
-            prop_school_time_to_home: 1.5,
-            prop_school_time_to_comm: 0.3,
+            prop_time_to_home: 1.5,
+            prop_time_to_comm: 0.3,
             deactivates_at: None,
         };
         assert!(high_home.validate().is_err());
 
         // Test prop_school_time_to_comm < 0.0
-        let neg_comm = SchoolCalendarModifier {
-            modifier: SchoolCalendarModifierType::Weekend,
+        let neg_comm = CalendarModifier {
+            group: SettingCategory::School,
+            modifier: CalendarModifierType::Weekend,
             activates_at: 1.0,
-            prop_school_time_to_home: 0.5,
-            prop_school_time_to_comm: -0.1,
+            prop_time_to_home: 0.5,
+            prop_time_to_comm: -0.1,
             deactivates_at: None,
         };
         assert!(neg_comm.validate().is_err());
 
         // Test sum of proportions > 1.0
-        let sum_too_high = SchoolCalendarModifier {
-            modifier: SchoolCalendarModifierType::SummerBreak,
+        let sum_too_high = CalendarModifier {
+            group: SettingCategory::School,
+            modifier: CalendarModifierType::SummerBreak,
             activates_at: 1.0,
-            prop_school_time_to_home: 0.7,
-            prop_school_time_to_comm: 0.5,
+            prop_time_to_home: 0.7,
+            prop_time_to_comm: 0.5,
             deactivates_at: None,
         };
         assert!(sum_too_high.validate().is_err());
