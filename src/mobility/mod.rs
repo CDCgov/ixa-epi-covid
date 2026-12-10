@@ -4,12 +4,18 @@ use ixa::{csv, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+#[allow(unused_imports)]
 use crate::{
-    ContextParametersExt, Params, error::ModelError,
-    mobility::community_mobility_modifier::ContextCommunityMobilityModifierExt,
+    ContextParametersExt, Params,
+    error::ModelError,
+    mobility::{
+        community_mobility_modifier::ContextCommunityMobilityModifierExt,
+        workplace_mobility_modifier::ContextWorkplaceMobilityExt,
+    },
 };
 
 pub mod community_mobility_modifier;
+pub mod workplace_mobility_modifier;
 
 #[calendar]
 #[derive(Debug, Clone)]
@@ -107,11 +113,17 @@ pub fn init(context: &mut Context) -> Result<(), ModelError> {
         mobility,
         ..
     } = context.get_params();
+    let start_date = *start_date;
+    let max_time = *max_time;
     if let Some(mobility) = mobility {
         let community_mobility =
-            read_mobility_data(&mobility.community_file, mobility.scale, *start_date)?;
-        community_mobility.validate(*max_time, *start_date)?;
+            read_mobility_data(&mobility.community_file, mobility.scale, start_date)?;
+        community_mobility.validate(max_time, start_date)?;
+        let workplace_mobility =
+            read_mobility_data(&mobility.workplace_file, mobility.scale, start_date)?;
+        workplace_mobility.validate(max_time, start_date)?;
         context.set_community_mobility_modifier(community_mobility);
+        context.set_workplace_mobility_modifier(workplace_mobility);
     }
     Ok(())
 }
