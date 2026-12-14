@@ -26,16 +26,31 @@ impl_derived_property!(Worker, Person, [Itinerary], [], |itinerary| {
     Worker(itinerary.setting_ids[SettingCategory::Work].is_some())
 });
 
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash)]
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash, Copy)]
+pub enum CalendarGroup {
+    Student,
+    Worker,
+}
+
+impl From<CalendarGroup> for SettingCategory {
+    fn from(group: CalendarGroup) -> Self {
+        match group {
+            CalendarGroup::Student => Self::School,
+            CalendarGroup::Worker => Self::Work,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Hash, Copy)]
 pub enum CalendarModifierType {
     Weekend,
     SummerBreak,
     HolidayBreak,
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
+#[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub struct CalendarModifier {
-    pub group: SettingCategory,
+    pub group: CalendarGroup,
     pub modifier: CalendarModifierType,
     pub activates_at: f64,
     pub prop_time_to_home: f64,
@@ -99,24 +114,19 @@ pub fn init(context: &mut Context) -> Result<(), ModelError> {
         let matrix = define_calendar_itinerary_modifier(&modifier)?;
 
         match modifier.group {
-            SettingCategory::School => {
+            CalendarGroup::Student => {
                 context.setup_itinerary_modifier(
                     Student(true),
                     matrix,
                     SettingMembershipMethod::None,
                 );
             }
-            SettingCategory::Work => {
+            CalendarGroup::Worker => {
                 context.setup_itinerary_modifier(
                     Worker(true),
                     matrix,
                     SettingMembershipMethod::None,
                 );
-            }
-            _ => {
-                return Err(ModelError::ModelError(
-                    "Unsupported calendar modifier group".to_string(),
-                ));
             }
         }
     }
@@ -129,8 +139,9 @@ fn define_calendar_itinerary_modifier(
     modifier.validate()?;
 
     let mut matrix = [[0.0; SETTING_COUNT]; SETTING_COUNT];
-    matrix[modifier.group][SettingCategory::Home] = modifier.prop_time_to_home;
-    matrix[modifier.group][SettingCategory::Community] = modifier.prop_time_to_comm;
+    let category = SettingCategory::from(modifier.group);
+    matrix[category][SettingCategory::Home] = modifier.prop_time_to_home;
+    matrix[category][SettingCategory::Community] = modifier.prop_time_to_comm;
 
     let start = modifier.activates_at;
     let (period, end) = match modifier.modifier {
@@ -216,7 +227,7 @@ mod test {
     fn test_weekend_conditions() {
         let mut context = setup(vec![
             CalendarModifier {
-                group: SettingCategory::School,
+                group: CalendarGroup::Student,
                 modifier: CalendarModifierType::Weekend,
                 activates_at: 3.0,
                 prop_time_to_home: 0.5,
@@ -224,7 +235,7 @@ mod test {
                 deactivates_at: None,
             },
             CalendarModifier {
-                group: SettingCategory::Work,
+                group: CalendarGroup::Worker,
                 modifier: CalendarModifierType::Weekend,
                 activates_at: 3.0,
                 prop_time_to_home: 0.5,
@@ -286,7 +297,7 @@ mod test {
     #[test]
     fn test_non_weekend_conditions() {
         let mut context = setup(vec![CalendarModifier {
-            group: SettingCategory::School,
+            group: CalendarGroup::Student,
             modifier: CalendarModifierType::SummerBreak,
             activates_at: 3.0,
             prop_time_to_home: 0.5,
@@ -330,7 +341,7 @@ mod test {
     fn test_calendar_modifier_validation() {
         // Test valid modifier
         let valid_modifier = CalendarModifier {
-            group: SettingCategory::School,
+            group: CalendarGroup::Student,
             modifier: CalendarModifierType::Weekend,
             activates_at: 1.0,
             prop_time_to_home: 0.5,
@@ -341,7 +352,7 @@ mod test {
 
         // Test negative activates_at
         let neg_start = CalendarModifier {
-            group: SettingCategory::School,
+            group: CalendarGroup::Student,
             modifier: CalendarModifierType::Weekend,
             activates_at: -1.0,
             prop_time_to_home: 0.5,
@@ -352,7 +363,7 @@ mod test {
 
         // Test deactivates_at < activates_at
         let invalid_end = CalendarModifier {
-            group: SettingCategory::School,
+            group: CalendarGroup::Student,
             modifier: CalendarModifierType::SummerBreak,
             activates_at: 5.0,
             prop_time_to_home: 0.5,
@@ -363,7 +374,7 @@ mod test {
 
         // Test prop_school_time_to_home > 1.0
         let high_home = CalendarModifier {
-            group: SettingCategory::School,
+            group: CalendarGroup::Student,
             modifier: CalendarModifierType::HolidayBreak,
             activates_at: 1.0,
             prop_time_to_home: 1.5,
@@ -374,7 +385,7 @@ mod test {
 
         // Test prop_school_time_to_comm < 0.0
         let neg_comm = CalendarModifier {
-            group: SettingCategory::School,
+            group: CalendarGroup::Student,
             modifier: CalendarModifierType::Weekend,
             activates_at: 1.0,
             prop_time_to_home: 0.5,
@@ -385,7 +396,7 @@ mod test {
 
         // Test sum of proportions > 1.0
         let sum_too_high = CalendarModifier {
-            group: SettingCategory::School,
+            group: CalendarGroup::Student,
             modifier: CalendarModifierType::SummerBreak,
             activates_at: 1.0,
             prop_time_to_home: 0.7,

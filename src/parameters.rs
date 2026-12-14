@@ -300,7 +300,7 @@ fn validate_inputs(parameters: &Params) -> Result<(), Box<dyn std::error::Error 
 
     let mut unique_calendar_modifiers: Vec<CalendarModifier> = Vec::new();
     for calendar_modifier in &parameters.calendar {
-        let modifier_params = calendar_modifier.clone();
+        let modifier_params = calendar_modifier;
         modifier_params.validate()?;
         for unique_modifier in &unique_calendar_modifiers {
             if calendar_modifier == unique_modifier {
@@ -325,7 +325,7 @@ fn validate_inputs(parameters: &Params) -> Result<(), Box<dyn std::error::Error 
                 )));
             }
         }
-        unique_calendar_modifiers.push(calendar_modifier.clone());
+        unique_calendar_modifiers.push(*calendar_modifier);
     }
 
     let mut default_modifier_types = HashSet::new();
