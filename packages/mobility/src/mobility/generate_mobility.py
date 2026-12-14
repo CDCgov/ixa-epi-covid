@@ -9,12 +9,12 @@ import polars as pl
 
 from mobility.load_mobility import load_state
 
-COMMUNITY_WEIGHTS = {
-    "retail_and_recreation_percent_change_from_baseline": 0.34,
-    "grocery_and_pharmacy_percent_change_from_baseline": 0.33,
-    "parks_percent_change_from_baseline": 0,
-    "transit_stations_percent_change_from_baseline": 0.33,
-}
+COMMUNITY_COLUMNS = [
+    "retail_and_recreation_percent_change_from_baseline",
+    "grocery_and_pharmacy_percent_change_from_baseline",
+    "parks_percent_change_from_baseline",
+    "transit_stations_percent_change_from_baseline",
+]
 
 WORKPLACE_COLUMN = "workplaces_percent_change_from_baseline"
 
@@ -26,7 +26,7 @@ def establish_time_window(df: pl.DataFrame, min_date: pl.Date, max_date: pl.Date
         raise ValueError(
             "The requested mobility data is outside the scope of Google mobility data."
         )
-    if min_date < pl.Date("2020-01-01"):
+    if min_date < date(2020, 1, 1):
         raise ValueError(
             "The requested mobility data is outside the scope of Google mobility data. "
         )
@@ -38,7 +38,7 @@ def establish_time_window(df: pl.DataFrame, min_date: pl.Date, max_date: pl.Date
             closed="both",
         )
     )
-    if window.height == int(max_date - min_date) + 1:
+    if window.height == (max_date - min_date).days + 1:
         return window.sort("date").with_row_index("t", offset=0)
 
     warnings.warn(
@@ -67,28 +67,32 @@ def establish_time_window(df: pl.DataFrame, min_date: pl.Date, max_date: pl.Date
         pl.concat([padding, window]).sort("date").with_row_index("t", offset=0)
     )
 
-def validate_data(df: pl.DataFrame, column: str):
+def validate(df: pl.DataFrame, column: str):
     if df.get_column(column).null_count() > 0:
         raise ValueError(f"Column '{column}' must not contain nulls.")
-    if not df.get_column(column).is_between(-100, 0, closed="both").all():
-        raise ValueError(f"Column '{column}' values must be between -100 and 0 inclusive.")
+    if not (df.get_column(column) > -100).all():
+        raise ValueError(f"Column '{column}' values must be greater than -100.")
 
-def bound_and_convert_mobility(df: pl.DataFrame, column: str) -> pl.DataFrame:
-    mobility = (
-        pl.when(pl.col(column) > 0)
-        .then(0)
-        .otherwise(pl.col(column))
-        .cast(pl.Float64)
+def get_proportion_max_from_relative_mobility(df: pl.DataFrame, column:str) -> pl.DataFrame:
+  return (
+    df
+    .with_columns(
+      (1.0 + pl.col(column) / 100).alias("scalar_coefficient")
     )
-    return df.with_columns(
-        pl.when(mobility.min() < 0)
-        .then(-1 * mobility / mobility.min())
-        .otherwise(mobility)
-        .alias(column)
+    .with_columns(
+      (pl.col("scalar_coefficient") / pl.max("scalar_coefficient")).alias("proportional_"+column)
     )
+    .with_columns(
+      (1 - pl.col("proportional_"+column)).alias("proportional_reduction_"+column)
+    )
+    .with_columns(
+      (pl.col("proportional_reduction_"+column) / pl.max("proportional_reduction_"+column)).alias("normalized_proportional_reduction_"+column)
+    )
+  )
 
 
-def generate_community_mobility(df: pl.DataFrame, community_weights: dict = COMMUNITY_WEIGHTS, min_date: pl.Date = None, max_date: pl.Date = None) -> pl.DataFrame:
+def generate_community_mobility(df: pl.DataFrame, community_weights: dict, min_date: date, max_date: date) -> pl.DataFrame:
+    
     df = df.with_columns(
         sum(
             pl.col(column) * weight
@@ -96,28 +100,21 @@ def generate_community_mobility(df: pl.DataFrame, community_weights: dict = COMM
         ).alias("community_mobility")
     ).select("date", "community_mobility")
     df = establish_time_window(df, min_date, max_date)
-    validate_data(df, "community_mobility")
-    df = bound_and_convert_mobility(df, "community_mobility")
-    # Multiple the mobility by negative one to invert the values for ixa-epi-covid
-    # itinerary modifiers 
-    df = df.with_columns(
-        (-1 * pl.col("community_mobility")).alias("community_mobility")
-    )
+    validate(df, "community_mobility")
+    df = get_proportion_max_from_relative_mobility(df, "community_mobility")
+    print(df)
+    df = df.drop(["scalar_coefficient", "t", "community_mobility", "proportional_community_mobility", "proportional_reduction_community_mobility"])
     return df
 
 
-def generate_workplace_mobility(df: pl.DataFrame, min_date: pl.Date = None, max_date: pl.Date = None) -> pl.DataFrame:
+def generate_workplace_mobility(df: pl.DataFrame, min_date: date, max_date: date) -> pl.DataFrame:
     df = df.with_columns(
         pl.col(WORKPLACE_COLUMN).alias("workplace_mobility")
     ).select("date", "workplace_mobility")
     df = establish_time_window(df, min_date, max_date)
-    validate_data(df, "workplace_mobility")
-    df = bound_and_convert_mobility(df, "workplace_mobility")
-    # Multiple the mobility by negative one to invert the values for ixa-epi-covid
-    # itinerary modifiers 
-    df = df.with_columns(
-        (-1 * pl.col("workplace_mobility")).alias("workplace_mobility")
-    )
+    validate(df, "workplace_mobility")
+    df = get_proportion_max_from_relative_mobility(df, "workplace_mobility")
+    df = df.drop(["scalar_coefficient", "t", "workplace_mobility", "proportional_workplace_mobility", "proportional_reduction_workplace_mobility"])
     return df
 
 
@@ -131,9 +128,21 @@ def plot_mobility(df: pl.DataFrame, column: str):
     plt.show()
 
 
-def generate_mobility_data(state: str, output: Path, cache: bool, plot: bool, min_date: pl.Date, max_date: pl.Date) -> pl.DataFrame:
+def create_community_weights(retail: float, grocery: float, parks: float, transit: float) -> dict:
+    weights = dict(zip(COMMUNITY_COLUMNS, [retail, grocery, parks, transit]))
+
+    if any(weight < 0 for weight in weights.values()):
+        raise ValueError("Community weights must be non-negative.")
+
+    total_weight = sum(weights.values())
+    if abs(total_weight - 1.0) > 1e-9:
+        raise ValueError("Community weights must sum to 1.")
+
+    return weights
+
+def generate_mobility_data(state: str, output: Path, cache: bool, plot: bool, min_date: date, max_date: date, retail: float, grocery: float, parks: float, transit: float) -> pl.DataFrame:
+    community_weights = create_community_weights(retail, grocery, parks, transit)
     df = load_state(state, cache, output)
-    community_weights = json.loads(args.community_weights) if args.community_weights else {}
     community_df = generate_community_mobility(df, community_weights, min_date, max_date)
     workplace_df = generate_workplace_mobility(df, min_date, max_date)
     
@@ -172,18 +181,44 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--min-date",
-        default=pl.Date("2020-01-01"),
+        type=date.fromisoformat,
+        default=date(2020, 1, 1),
         help="Minimum date for mobility data (default: 2020-01-01)."
     )
     parser.add_argument(
         "--max-date",
-        default=pl.Date("2020-12-31"),
+        type=date.fromisoformat,
+        default=date(2020, 12, 31),
         help="Maximum date for mobility data (default: 2020-12-31)."
     )
     parser.add_argument(
-        "--community-weights",
-        default=None,
-        help="JSON string specifying community mobility weights (default: None)."
+        "--retail",
+        default=0.34,
+        help="Retail and recreation mobility weight (default: 0.34)."
+    )
+    parser.add_argument(
+        "--grocery",
+        default=0.33,
+        help="Grocery and pharmacy mobility weight (default: 0.33)."
+    )
+    parser.add_argument(
+        "--parks",
+        default=0.0,
+        help="Parks mobility weight (default: 0.1)."
+    )
+    parser.add_argument(
+        "--transit",
+        default=0.33,
+        help="Transit stations mobility weight (default: 0.23)."
     )
     args = parser.parse_args()
-    generate_mobility_data(args.state, args.output, args.cache, args.plot, args.min_date, args.max_date)
+    generate_mobility_data(args.state, 
+                           args.output, 
+                           args.cache, 
+                           args.plot, 
+                           args.min_date, 
+                           args.max_date, 
+                           args.retail, 
+                           args.grocery, 
+                           args.parks, 
+                           args.transit)

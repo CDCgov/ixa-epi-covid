@@ -10,43 +10,40 @@ from mobility.generate_mobility import (
     generate_community_mobility,
     generate_mobility_data,
     generate_workplace_mobility,
+    validate
 )
 from polars.testing import assert_frame_equal
 
-COMMUNITY_WEIGHTS = {
-    "retail_and_recreation_percent_change_from_baseline": 0.34,
-    "grocery_and_pharmacy_percent_change_from_baseline": 0.33,
-    "parks_percent_change_from_baseline": 0,
-    "transit_stations_percent_change_from_baseline": 0.33,
-}
+COMMUNITY_COLUMNS = [
+    "retail_and_recreation_percent_change_from_baseline",
+    "grocery_and_pharmacy_percent_change_from_baseline",
+    "parks_percent_change_from_baseline",
+    "transit_stations_percent_change_from_baseline",
+]
 
 WORKPLACE_COLUMN = "workplaces_percent_change_from_baseline"
 
 INPUT_PATH = Path("input")
+MIN_DATE = date(2020, 1, 1)
+MAX_DATE = date(2020, 1, 3)
+
+
+@pytest.fixture
+def community_weights():
+    return dict(zip(COMMUNITY_COLUMNS, [0.34, 0.33, 0.0, 0.33]))
 
 
 @pytest.fixture
 def mobility_frame():
     return pl.DataFrame(
         {
-            "date": [date(2020, 1, 1), date(2020, 1, 2), date(2020, 1, 3)],
-            "retail_and_recreation_percent_change_from_baseline": [
-                -10.0,
-                -20.0,
-                10.0,
-            ],
-            "grocery_and_pharmacy_percent_change_from_baseline": [
-                -20.0,
-                -40.0,
-                10.0,
-            ],
-            "parks_percent_change_from_baseline": [900.0, -900.0, 900.0],
-            "transit_stations_percent_change_from_baseline": [
-                -30.0,
-                -60.0,
-                10.0,
-            ],
-            "workplaces_percent_change_from_baseline": [-25.0, -100.0, 20.0],
+            "date": [MIN_DATE + timedelta(days=i) for i in range(3)],
+            COMMUNITY_COLUMNS[0]: [-10.0, -20.0, 10.0],
+            COMMUNITY_COLUMNS[1]: [-20.0, -40.0, 10.0],
+            COMMUNITY_COLUMNS[2]: [900.0, -900.0, 900.0],
+            COMMUNITY_COLUMNS[3]: [-30.0, -60.0, 10.0],
+            # -100 is now invalid; use -99 for the valid-data fixture.
+            WORKPLACE_COLUMN: [-25.0, -99.0, 20.0],
         }
     )
 
@@ -54,16 +51,16 @@ def mobility_frame():
 def test_establish_time_window_filters_inclusively_sorts_and_indexes():
     source = pl.DataFrame(
         {
-            "date": ["2021-01-01", "2020-12-31", "2019-12-31", "2020-01-01"],
-            "value": [1.0, 2.0, 3.0, 4.0],
+            "date": [date(2020, 1, day) for day in (4, 3, 1, 2)],
+            "value": [4.0, 3.0, 1.0, 2.0],
         }
     )
-    actual = establish_time_window(source)
+    actual = establish_time_window(source, MIN_DATE, MAX_DATE)
     expected = pl.DataFrame(
         {
-            "t": pl.Series([0, 1], dtype=pl.UInt32),
-            "date": [date(2020, 1, 1), date(2020, 12, 31)],
-            "value": [4.0, 2.0],
+            "t": pl.Series([0, 1, 2], dtype=pl.UInt32),
+            "date": [date(2020, 1, day) for day in (1, 2, 3)],
+            "value": [1.0, 2.0, 3.0],
         }
     )
     assert_frame_equal(actual, expected)
@@ -73,13 +70,14 @@ def test_establish_time_window_pads_leading_days_and_preserves_column_types():
     source = pl.DataFrame(
         {
             "value": pl.Series([3], dtype=pl.Int64),
-            "date": [date(2020, 1, 3)],
+            "date": [MAX_DATE],
             "label": ["observed"],
             "flag": [True],
             "fraction": [2.5],
         }
     )
-    actual = establish_time_window(source)
+    with pytest.warns(UserWarning, match="baseline period.*imputed"):
+        actual = establish_time_window(source, MIN_DATE, MAX_DATE)
     expected = pl.DataFrame(
         {
             "t": pl.Series([0, 1, 2], dtype=pl.UInt32),
@@ -92,6 +90,40 @@ def test_establish_time_window_pads_leading_days_and_preserves_column_types():
     )
     assert_frame_equal(actual, expected)
 
+@pytest.mark.parametrize(
+    ("min_date", "max_date"),
+    [
+        (date(2019, 12, 31), MAX_DATE),
+        (MIN_DATE, date(2020, 1, 4)),
+    ],
+)
+def test_establish_time_window_rejects_dates_outside_supported_scope(
+    mobility_frame, min_date, max_date
+):
+    with pytest.raises(ValueError, match="outside the scope"):
+        establish_time_window(mobility_frame, min_date, max_date)
+
+
+@pytest.mark.parametrize("values", [[-99.0, 0.0, 20.0], [10.0]])
+def test_validate_data_accepts_values_greater_than_minus_100(values):
+    source = pl.DataFrame({"value": values})
+    validate(source, "value")
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        ([-10.0, None], "must not contain nulls"),
+        ([None, None], "must not contain nulls"),
+        ([-100.0, 0.0], "must be greater than -100"),
+        ([-101.0, 0.0], "must be greater than -100"),
+    ],
+)
+
+def test_validate_data_rejects_invalid_values(values, message):
+    source = pl.DataFrame({"value": pl.Series(values, dtype=pl.Float64)})
+    with pytest.raises(ValueError, match=message):
+        validate(source, "value")
 
 def test_establish_time_window_does_not_fill_internal_or_trailing_gaps():
     source = pl.DataFrame(

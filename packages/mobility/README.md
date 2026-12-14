@@ -5,7 +5,26 @@ Package for generating input files that determine community and workplace mobili
 - Functions to generate mobility datasets of relative changes to workplace and community from a baseline.
 
 ## Background
-This package depends on collecting data from MIDAS Network COVID-19 Google Mobility Archive. Google mobility data describes relative changes in mobility categories from a baseline which is the median observed mobility from January to February 2020 for each day of the week. We average mobility categories related to grocery/pharmacy, transit, and retail/recreation to an aggregate community mobility. Mobility data is normalized between 0 and 1, so it can be scaled within ixa-epi-covid.
+This package depends on collecting data from MIDAS Network COVID-19 Google Mobility Archive. Google mobility data describes relative changes in mobility categories from a baseline which is the median observed mobility from January to February 2020 for each day of the week. We average mobility categories related to grocery/pharmacy, transit, and retail/recreation to an aggregate community mobility. We use the workplace mobility category directly.
+
+This mobility data is then transformed through following steps before using in ixa-epi-covid.
+1. The relative proportion of the max mobility value is calculated from the mobility $m_t$.
+$$
+x_t = \frac{m_t}{100} + 1
+$$
+$$
+p_t = \frac{x_t}{\max\limits_t x_t}
+$$
+ 
+2. This is then transformed to the relative reduction in mobility by 
+$$
+r_t = 1 - p_t
+$$
+
+3. The relative reduction is then normalized to be between 0 and 1.
+$$
+n_t = \frac{r_t}{\max\limits_t r_t}
+$$
 
 ## Getting started
 
