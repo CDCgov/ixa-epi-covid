@@ -9,7 +9,8 @@ use crate::{
         SettingMembershipMethod,
     },
 };
-use ixa::{impl_derived_property, prelude::*};
+use ixa::{calendar::Weekday, impl_derived_property, prelude::*};
+use ixa::calendar;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
@@ -48,25 +49,40 @@ pub enum CalendarModifierType {
     HolidayBreak,
 }
 
+#[calendar]
 #[derive(Serialize, Deserialize, Debug, Clone, Copy)]
 pub struct CalendarModifier {
     pub group: CalendarGroup,
     pub modifier: CalendarModifierType,
-    pub activates_at: f64,
+    #[calendar]
+    pub activates_at: Option<f64>,
     pub prop_time_to_home: f64,
     pub prop_time_to_comm: f64,
+    #[calendar]
     pub deactivates_at: Option<f64>,
 }
 
 impl CalendarModifier {
     pub fn validate(&self) -> Result<(), ModelError> {
-        if self.activates_at < 0.0 {
+        if matches!(
+            self.modifier,
+            CalendarModifierType::SummerBreak | CalendarModifierType::HolidayBreak
+        ) && (self.activates_at.is_none() || self.deactivates_at.is_none())
+        {
+            return Err(ModelError::ModelError(
+                "SummerBreak and HolidayBreak modifiers must have activates_at and deactivates_at"
+                    .to_string(),
+            ));
+        }
+
+        if let Some(activates_at) = self.activates_at && activates_at < 0.0 {
             return Err(ModelError::ModelError(
                 "activates_at must be >= 0.0".to_string(),
             ));
         }
         if let Some(deactivates_at) = self.deactivates_at
-            && deactivates_at < self.activates_at
+            && let Some(activates_at) = self.activates_at
+            && deactivates_at < activates_at
         {
             return Err(ModelError::ModelError(
                 "deactivates_at must be >= activates_at".to_string(),
@@ -93,10 +109,14 @@ impl CalendarModifier {
 
 impl PartialEq for CalendarModifier {
     fn eq(&self, other: &Self) -> bool {
-        self.activates_at.to_bits() == other.activates_at.to_bits()
-            && self.prop_time_to_home.to_bits() == other.prop_time_to_home.to_bits()
+            self.prop_time_to_home.to_bits() == other.prop_time_to_home.to_bits()
             && self.prop_time_to_comm.to_bits() == other.prop_time_to_comm.to_bits()
             && match (self.deactivates_at, other.deactivates_at) {
+                (Some(a), Some(b)) => a.to_bits() == b.to_bits(),
+                (None, None) => true,
+                _ => false,
+            }
+            && match (self.activates_at, other.activates_at) {
                 (Some(a), Some(b)) => a.to_bits() == b.to_bits(),
                 (None, None) => true,
                 _ => false,
@@ -111,7 +131,7 @@ impl Eq for CalendarModifier {}
 pub fn init(context: &mut Context) -> Result<(), ModelError> {
     let Params { calendar, .. } = context.get_params().clone();
     for modifier in calendar {
-        let matrix = define_calendar_itinerary_modifier(&modifier)?;
+        let matrix = define_calendar_itinerary_modifier(context, &modifier)?;
 
         match modifier.group {
             CalendarGroup::Student => {
@@ -134,6 +154,7 @@ pub fn init(context: &mut Context) -> Result<(), ModelError> {
 }
 
 fn define_calendar_itinerary_modifier(
+    _context: &Context,
     modifier: &CalendarModifier,
 ) -> Result<ItineraryTransitionMatrix, ModelError> {
     modifier.validate()?;
@@ -143,24 +164,39 @@ fn define_calendar_itinerary_modifier(
     matrix[category][SettingCategory::Home] = modifier.prop_time_to_home;
     matrix[category][SettingCategory::Community] = modifier.prop_time_to_comm;
 
-    let start = modifier.activates_at;
-    let (period, end) = match modifier.modifier {
-        CalendarModifierType::Weekend => (7.0, start + 2.0),
+    let acceptance: AcceptanceFunction = match modifier.modifier {
+        CalendarModifierType::Weekend => {
+            Box::new(move |context, _person_id| {
+                let date = context.get_current_date();
+                println!("within acceptance {:?}", date);
+                if let Some(date) = date {
+                    match date.weekday() {
+                        Weekday::Saturday | Weekday::Sunday => true,
+                        _ => false,
+                    }
+                } else {
+                    false
+                }
+            })
+        }
         CalendarModifierType::SummerBreak | CalendarModifierType::HolidayBreak => {
+            let start = modifier.activates_at.ok_or_else(|| {
+                ModelError::ModelError(
+                    "activates_at is required for non-weekend modifiers".into(),
+                )
+            })?;
             let end = modifier.deactivates_at.ok_or_else(|| {
                 ModelError::ModelError(
                     "deactivates_at is required for non-weekend modifiers".into(),
                 )
             })?;
 
-            (365.0, end)
+            Box::new(move |context, _person_id| {
+                let time = context.get_current_time() % 365.0;
+                (start..end).contains(&time)
+            })
         }
     };
-
-    let acceptance: AcceptanceFunction = Box::new(move |context, _person_id| {
-        let time = context.get_current_time() % period;
-        (start..end).contains(&time)
-    });
 
     Ok(create_itinerary_transition_matrix(
         Some(matrix),
@@ -168,6 +204,7 @@ fn define_calendar_itinerary_modifier(
         Some(acceptance),
     ))
 }
+
 #[cfg(test)]
 mod test {
     use std::cell::RefCell;
@@ -180,7 +217,8 @@ mod test {
     use crate::pop_reader::parser::{parse_fips_school_id, parse_fips_workplace_id};
     use crate::setting_code::SettingCode;
     use crate::settings::SettingCategory;
-    use ixa::{ExecutionPhase, HashMap};
+    use ixa::calendar::Date;
+use ixa::{ExecutionPhase, HashMap};
 
     fn make_school_id(school_id: &[u8]) -> SettingCode {
         SettingCode(parse_fips_school_id(school_id).unwrap().1)
@@ -193,6 +231,7 @@ mod test {
     fn setup(calendar_modifier: Vec<CalendarModifier>) -> Context {
         let mut context = Context::new();
         let parameters = Params {
+            start_date: Some(Date::new(2020, 1, 1).unwrap()),
             // We need to specify an itinerary split here even though we don't draw people from
             // itineraries because `load_synth_population` calls `create_itinerary` for each person,
             // and that function requires an itinerary write function to be set.
@@ -229,7 +268,7 @@ mod test {
             CalendarModifier {
                 group: CalendarGroup::Student,
                 modifier: CalendarModifierType::Weekend,
-                activates_at: 3.0,
+                activates_at: None,
                 prop_time_to_home: 0.5,
                 prop_time_to_comm: 0.5,
                 deactivates_at: None,
@@ -237,12 +276,18 @@ mod test {
             CalendarModifier {
                 group: CalendarGroup::Worker,
                 modifier: CalendarModifierType::Weekend,
-                activates_at: 3.0,
+                activates_at: None,
                 prop_time_to_home: 0.5,
                 prop_time_to_comm: 0.5,
                 deactivates_at: None,
             },
         ]);
+
+        let Params{ start_date, .. } = context.get_params();
+        println!("start date {:?}", start_date);
+        println!("start date weekday {:?}", start_date.unwrap().weekday());
+        println!("{:?}", context.get_current_date());
+
         let weekend = Rc::new(RefCell::new(0));
         let weekday = Rc::new(RefCell::new(0));
         let school_code = make_school_id(b"16037960200002");
@@ -267,6 +312,7 @@ mod test {
             let weekend_clone: Rc<RefCell<usize>> = Rc::clone(&weekend);
             let weekday_clone: Rc<RefCell<usize>> = Rc::clone(&weekday);
             context.add_plan(i as f64, move |context| {
+                println!("{:?}", context.get_current_date());
                 let itinerary_school = context.get_itinerary(p1);
                 if itinerary_school == [0.3, 0.0, 0.5, 0.2] {
                     *weekday_clone.borrow_mut() += 1;
@@ -299,7 +345,7 @@ mod test {
         let mut context = setup(vec![CalendarModifier {
             group: CalendarGroup::Student,
             modifier: CalendarModifierType::SummerBreak,
-            activates_at: 3.0,
+            activates_at: Some(3.0),
             prop_time_to_home: 0.5,
             prop_time_to_comm: 0.5,
             deactivates_at: Some(5.0),
@@ -343,7 +389,7 @@ mod test {
         let valid_modifier = CalendarModifier {
             group: CalendarGroup::Student,
             modifier: CalendarModifierType::Weekend,
-            activates_at: 1.0,
+            activates_at: Some(1.0),
             prop_time_to_home: 0.5,
             prop_time_to_comm: 0.3,
             deactivates_at: Some(2.0),
@@ -354,7 +400,7 @@ mod test {
         let neg_start = CalendarModifier {
             group: CalendarGroup::Student,
             modifier: CalendarModifierType::Weekend,
-            activates_at: -1.0,
+            activates_at: Some(-1.0),
             prop_time_to_home: 0.5,
             prop_time_to_comm: 0.3,
             deactivates_at: None,
@@ -365,7 +411,7 @@ mod test {
         let invalid_end = CalendarModifier {
             group: CalendarGroup::Student,
             modifier: CalendarModifierType::SummerBreak,
-            activates_at: 5.0,
+            activates_at: Some(5.0),
             prop_time_to_home: 0.5,
             prop_time_to_comm: 0.3,
             deactivates_at: Some(2.0),
@@ -376,7 +422,7 @@ mod test {
         let high_home = CalendarModifier {
             group: CalendarGroup::Student,
             modifier: CalendarModifierType::HolidayBreak,
-            activates_at: 1.0,
+            activates_at: Some(1.0),
             prop_time_to_home: 1.5,
             prop_time_to_comm: 0.3,
             deactivates_at: None,
@@ -387,7 +433,7 @@ mod test {
         let neg_comm = CalendarModifier {
             group: CalendarGroup::Student,
             modifier: CalendarModifierType::Weekend,
-            activates_at: 1.0,
+            activates_at: Some(1.0),
             prop_time_to_home: 0.5,
             prop_time_to_comm: -0.1,
             deactivates_at: None,
@@ -398,7 +444,7 @@ mod test {
         let sum_too_high = CalendarModifier {
             group: CalendarGroup::Student,
             modifier: CalendarModifierType::SummerBreak,
-            activates_at: 1.0,
+            activates_at: Some(1.0),
             prop_time_to_home: 0.7,
             prop_time_to_comm: 0.5,
             deactivates_at: None,

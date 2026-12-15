@@ -61,7 +61,7 @@ pub struct Params {
     pub max_time: f64,
     /// The start date of the simulation.
     #[calendar(reference)]
-    pub start_date: Date,
+    pub start_date: Option<Date>,
     /// The path to the synthetic population file loaded in `population_loader`
     pub synth_population_file: PathBuf,
     /// The proportion of initial people who are infectious when we seed the population.
@@ -103,6 +103,7 @@ pub struct Params {
     /// Time varying mobility data informed by google mobility data
     pub mobility: Option<MobilityParameters>,
     /// Vector of modifiers that impacting school and workplace itineraries
+    #[calendar]
     pub calendar: Vec<CalendarModifier>,
     /// Parameters defining default itinerary modifiers
     pub default_modifiers: HashMap<Modifier, InterventionModifierSpecification>,
@@ -448,7 +449,7 @@ impl Default for Params {
         Params {
             seed: 0,
             max_time: 0.0,
-            start_date: Date::new(2020, 1, 1).unwrap(),
+            start_date: None,
             synth_population_file: PathBuf::new(),
             initial_prevalence: 0.0,
             imported_cases_timeseries: ImportCasesFromFile {
