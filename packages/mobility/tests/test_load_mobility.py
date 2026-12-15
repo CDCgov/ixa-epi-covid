@@ -1,5 +1,4 @@
 from datetime import date
-from io import BytesIO
 from unittest.mock import Mock
 
 import polars as pl
@@ -9,7 +8,6 @@ from mobility.load_mobility import (
     filename_date,
     filter_files,
     load_state,
-    read_state,
 )
 from polars.testing import assert_frame_equal
 
@@ -84,28 +82,6 @@ def test_filter_files_empty():
     assert filter_files([]) == []
 
 
-def test_read_state_selects_state_totals_and_preserves_strings():
-    source = BytesIO(
-        b"sub_region_1,sub_region_2,date,identifier,value\n"
-        b"Indiana,,2020-02-15,001,-10\n"
-        b"Indiana,Marion County,2020-02-15,002,mixed\n"
-        b"Ohio,,2020-02-15,003,5\n"
-        b",,2020-02-15,004,0\n"
-    )
-    actual = read_state(source, "Indiana")
-    expected = pl.DataFrame(
-        {
-            "sub_region_1": ["Indiana"],
-            "sub_region_2": [None],
-            "date": ["2020-02-15"],
-            "identifier": ["001"],
-            "value": ["-10"],
-        },
-        schema_overrides={"sub_region_2": pl.String},
-    )
-    assert_frame_equal(actual, expected)
-
-
 def test_cast_mobility_columns_converts_types_and_preserves_nulls():
     source = pl.DataFrame(
         {
@@ -135,7 +111,7 @@ def test_load_state_selects_latest_dated_file_and_defaults_to_indiana(
     get = Mock(return_value=download)
     monkeypatch.setattr("mobility.load_mobility.session.get", get)
 
-    actual = load_state()
+    actual = load_state(cache=False)
 
     listing.assert_called_once_with(API_URL)
     get.assert_called_once_with(latest["download_url"], timeout=(30, 300))

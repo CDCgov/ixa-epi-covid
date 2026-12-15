@@ -15,8 +15,8 @@ $$
 $$
 p_t = \frac{x_t}{\max\limits_t x_t}
 $$
- 
-2. This is then transformed to the relative reduction in mobility by 
+
+2. This is then transformed to the relative reduction in mobility by
 $$
 r_t = 1 - p_t
 $$

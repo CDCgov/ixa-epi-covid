@@ -41,6 +41,7 @@ def list_files(url):
 def filter_files(files):
     return [f for f in files if filename_date(f) is not None]
 
+
 def cast_mobility_columns(df: pl.DataFrame) -> pl.DataFrame:
     """Convert the date and mobility measurements to Date and Float64."""
     float_columns = [
@@ -57,9 +58,11 @@ def cast_mobility_columns(df: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def load_state(state: str = "Indiana",
-               cache: bool = True,
-               cache_path: Path = Path("input")):
+def load_state(
+    state: str = "Indiana",
+    cache: bool = True,
+    cache_path: Path = Path("input"),
+):
     cache_file = cache_path / "google_mobility.csv"
     if cache and cache_file.is_file():
         df = pl.read_csv(cache_file)
@@ -80,14 +83,19 @@ def load_state(state: str = "Indiana",
         if name.lower().endswith(".zip"):
             with ZipFile(BytesIO(response.content)) as archive:
                 for member in archive.infolist():
-                    if not member.is_dir() and member.filename.lower().endswith(
-                        ".csv"
+                    if (
+                        not member.is_dir()
+                        and member.filename.lower().endswith(".csv")
                     ):
                         key = f"{name}!{member.filename}"
                         with archive.open(member) as csv_file:
-                            frames[key] = pl.read_csv(csv_file, infer_schema=False)
+                            frames[key] = pl.read_csv(
+                                csv_file, infer_schema=False
+                            )
         else:
-            frames[name] = pl.read_csv(BytesIO(response.content), infer_schema=False)
+            frames[name] = pl.read_csv(
+                BytesIO(response.content), infer_schema=False
+            )
 
         # Combine the filtered results, accommodating different columns.
         df = (
