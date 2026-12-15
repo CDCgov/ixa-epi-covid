@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use ixa::{calendar::Date, impl_derived_property, prelude::*};
 use serde::Serialize;
 
@@ -13,15 +15,11 @@ use crate::{
 
 define_rng!(WorkplaceMobilityRng);
 
-// if true the person is going to work
-// if false the person is not going to work
+// if true the person is not going to work
+// if false the person is going to work
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
-pub struct WorkplaceMobility(pub bool);
-impl_property!(
-    WorkplaceMobility,
-    Person,
-    default_const = WorkplaceMobility(true)
-);
+pub struct WorkFromHome(pub bool);
+impl_property!(WorkFromHome, Person, default_const = WorkFromHome(false));
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
 pub struct HasWorkplace(pub bool);
@@ -32,14 +30,14 @@ impl_derived_property!(HasWorkplace, Person, [WorkId], [], |work_id| {
 #[derive(Default)]
 pub struct WorkplaceMobilityData {
     working_population: u32,
-    mobility: Vec<(Date, f64)>,
+    mobility: VecDeque<(Date, f64)>,
 }
 
 impl WorkplaceMobilityData {
     pub fn new() -> Self {
         Self {
             working_population: 0,
-            mobility: Vec::new(),
+            mobility: VecDeque::new(),
         }
     }
 
@@ -55,11 +53,7 @@ impl WorkplaceMobilityData {
         self.mobility = mobility.dates.into_iter().zip(mobility.values).collect();
     }
     pub fn next_data(&mut self) -> Option<(Date, f64)> {
-        if self.mobility.is_empty() {
-            None
-        } else {
-            Some(self.mobility.remove(0))
-        }
+        self.mobility.pop_front()
     }
 }
 
@@ -85,7 +79,7 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
         let itinerary_transition_matrix =
             create_itinerary_transition_matrix(Some(activity_matrix), None, None);
         self.setup_itinerary_modifier(
-            WorkplaceMobility(false),
+            WorkFromHome(true),
             itinerary_transition_matrix,
             SettingMembershipMethod::EventDriven,
         );
@@ -94,8 +88,8 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
     }
 
     fn schedule_next_mobility_modifier(&mut self, previous_value: f64) {
-        let Params { start_date, .. } = self.get_params().clone();
         let next = self.get_data_mut(WorkplaceMobilityDataPlugin).next_data();
+        let Params { start_date, .. } = self.get_params();
 
         let Some((date, value)) = next else {
             return;
@@ -112,36 +106,34 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
             .get_data(WorkplaceMobilityDataPlugin)
             .get_working_population();
         match (value, previous_value) {
-            // in this case more people will not be working than the previous day, so
-            // we we need to sample people and set their mobility to false
+            // in this case more people will be working than from home than the previous day, so
+            // we we need to sample people and set their working from home status to true
             (v, p) if v > p => {
-                let decrease = v - p; // the probability someone will not be working
-                let people_to_not_work_count =
-                    (decrease * working_population as f64).round() as usize;
-                let people_to_not_work_sample = self.sample_entities(
+                let prop_start_work_from_home = v - p; // the proportion of the working population that will start working from home
+                let people_to_work_from_home_count =
+                    (prop_start_work_from_home * working_population as f64).round() as usize;
+                let people_to_work_from_home_sample = self.sample_entities(
                     WorkplaceMobilityRng,
-                    with!(Person, WorkplaceMobility(true)),
-                    people_to_not_work_count,
+                    with!(Person, WorkFromHome(false)),
+                    people_to_work_from_home_count,
                 );
-                for person in people_to_not_work_sample {
-                    self.set_property::<Person, WorkplaceMobility>(
-                        person,
-                        WorkplaceMobility(false),
-                    );
+                for person in people_to_work_from_home_sample {
+                    self.set_property::<Person, WorkFromHome>(person, WorkFromHome(true));
                 }
             }
-            // in this case more people will be working than the previous day, so
-            // we need to sample people and set their mobility to true
+            // in this case more people will be going to work than the previous day, so
+            // we need to sample people and set their working from home status to false
             (v, p) if v < p => {
-                let increase = p - v; // the probability someone will start working
-                let people_to_work_count = (increase * working_population as f64).round() as usize;
-                let people_to_work_sample = self.sample_entities(
+                let prop_stop_work_from_home = p - v; // the proportion of the working population that will stop working from home
+                let people_stop_work_from_home_count =
+                    (prop_stop_work_from_home * working_population as f64).round() as usize;
+                let people_to_stop_work_from_home_sample = self.sample_entities(
                     WorkplaceMobilityRng,
-                    with!(Person, WorkplaceMobility(false)),
-                    people_to_work_count,
+                    with!(Person, WorkFromHome(true)),
+                    people_stop_work_from_home_count,
                 );
-                for person in people_to_work_sample {
-                    self.set_property::<Person, WorkplaceMobility>(person, WorkplaceMobility(true));
+                for person in people_to_stop_work_from_home_sample {
+                    self.set_property::<Person, WorkFromHome>(person, WorkFromHome(false));
                 }
             }
             _ => {
@@ -195,11 +187,11 @@ mod test {
         working_expected: Itinerary,
         non_working_expected: Itinerary,
     ) {
-        for person in context.query_result_iterator(with!(Person, WorkplaceMobility(true))) {
+        for person in context.query_result_iterator(with!(Person, WorkFromHome(false))) {
             let itinerary = context.get_itinerary(person);
             assert_eq!(itinerary, working_expected.itinerary_ratios);
         }
-        for person in context.query_result_iterator(with!(Person, WorkplaceMobility(false))) {
+        for person in context.query_result_iterator(with!(Person, WorkFromHome(true))) {
             let itinerary = context.get_itinerary(person);
             assert_eq!(itinerary, non_working_expected.itinerary_ratios);
         }
@@ -207,13 +199,13 @@ mod test {
 
     fn check_setting_membership(context: &mut Context, workplace_code: SettingCode) {
         for person in context
-            .query_result_iterator(with!(Person, WorkplaceMobility(true)))
+            .query_result_iterator(with!(Person, WorkFromHome(false)))
             .collect::<Vec<EntityId<Person>>>()
         {
             assert!(is_an_active_member(context, person, workplace_code));
         }
         for person in context
-            .query_result_iterator(with!(Person, WorkplaceMobility(false)))
+            .query_result_iterator(with!(Person, WorkFromHome(true)))
             .collect::<Vec<EntityId<Person>>>()
         {
             assert!(!is_an_active_member(context, person, workplace_code));
@@ -229,7 +221,7 @@ mod test {
         for i in 0..10 {
             let p = context.add_entity(with!(Person, Age(11))).unwrap();
             if i % 2 == 0 {
-                context.set_property::<Person, WorkplaceMobility>(p, WorkplaceMobility(false));
+                context.set_property::<Person, WorkFromHome>(p, WorkFromHome(true));
             }
             context.set_property(
                 p,
@@ -245,47 +237,47 @@ mod test {
             );
         }
         assert_eq!(
-            context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+            context.query_entity_count(with!(Person, WorkFromHome(false))),
             5
         );
         assert_eq!(
-            context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+            context.query_entity_count(with!(Person, WorkFromHome(true))),
             5
         );
         context.update_workplace_mobility_modifier(0.2, 0.5);
         assert_eq!(
-            context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+            context.query_entity_count(with!(Person, WorkFromHome(false))),
             8
         );
         assert_eq!(
-            context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+            context.query_entity_count(with!(Person, WorkFromHome(true))),
             2
         );
         context.update_workplace_mobility_modifier(0.6, 0.2);
         assert_eq!(
-            context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+            context.query_entity_count(with!(Person, WorkFromHome(false))),
             4
         );
         assert_eq!(
-            context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+            context.query_entity_count(with!(Person, WorkFromHome(true))),
             6
         );
         context.update_workplace_mobility_modifier(1.0, 0.6);
         assert_eq!(
-            context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+            context.query_entity_count(with!(Person, WorkFromHome(false))),
             0
         );
         assert_eq!(
-            context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+            context.query_entity_count(with!(Person, WorkFromHome(true))),
             10
         );
         context.update_workplace_mobility_modifier(0.0, 1.0);
         assert_eq!(
-            context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+            context.query_entity_count(with!(Person, WorkFromHome(false))),
             10
         );
         assert_eq!(
-            context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+            context.query_entity_count(with!(Person, WorkFromHome(true))),
             0
         );
     }
@@ -316,7 +308,7 @@ mod test {
         };
         for _ in 0..10 {
             let p = context.add_entity(with!(Person, Age(11))).unwrap();
-            context.set_property::<Person, WorkplaceMobility>(p, WorkplaceMobility(true));
+            context.set_property::<Person, WorkFromHome>(p, WorkFromHome(false));
             context.set_property(p, working_itinerary);
         }
 
@@ -334,11 +326,11 @@ mod test {
             1.0,
             move |context| {
                 assert_eq!(
-                    context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+                    context.query_entity_count(with!(Person, WorkFromHome(false))),
                     6
                 );
                 assert_eq!(
-                    context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+                    context.query_entity_count(with!(Person, WorkFromHome(true))),
                     4
                 );
                 check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
@@ -350,11 +342,11 @@ mod test {
             2.0,
             move |context| {
                 assert_eq!(
-                    context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+                    context.query_entity_count(with!(Person, WorkFromHome(false))),
                     5
                 );
                 assert_eq!(
-                    context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+                    context.query_entity_count(with!(Person, WorkFromHome(true))),
                     5
                 );
                 check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
@@ -366,11 +358,11 @@ mod test {
             3.0,
             move |context| {
                 assert_eq!(
-                    context.query_entity_count(with!(Person, WorkplaceMobility(true))),
+                    context.query_entity_count(with!(Person, WorkFromHome(false))),
                     9
                 );
                 assert_eq!(
-                    context.query_entity_count(with!(Person, WorkplaceMobility(false))),
+                    context.query_entity_count(with!(Person, WorkFromHome(true))),
                     1
                 );
                 check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
