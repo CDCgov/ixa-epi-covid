@@ -1,5 +1,6 @@
 use ixa::{calendar::Date, impl_derived_property, prelude::*};
 use serde::Serialize;
+use std::collections::VecDeque;
 
 use crate::{
     Params,
@@ -20,7 +21,7 @@ impl_derived_property!(CommunityMember, Person, [Itinerary], [], |itinerary| {
 
 #[derive(Default)]
 pub struct CommunityMobilityData {
-    mobility: Vec<(Date, f64)>,
+    mobility: VecDeque<(Date, f64)>,
 }
 
 impl CommunityMobilityData {
@@ -28,11 +29,7 @@ impl CommunityMobilityData {
         self.mobility = mobility.dates.into_iter().zip(mobility.values).collect();
     }
     pub fn next_data(&mut self) -> Option<(Date, f64)> {
-        if self.mobility.is_empty() {
-            None
-        } else {
-            Some(self.mobility.remove(0))
-        }
+        self.mobility.pop_front()
     }
 }
 
@@ -51,8 +48,8 @@ pub trait ContextCommunityMobilityModifierExt: PluginContext + ContextSettingExt
     }
 
     fn schedule_next_mobility_modifier(&mut self) {
-        let Params { start_date, .. } = self.get_params().clone();
         let next = self.get_data_mut(CommunityMobilityDataPlugin).next_data();
+        let Params { start_date, .. } = self.get_params();
 
         let Some((date, value)) = next else {
             return;

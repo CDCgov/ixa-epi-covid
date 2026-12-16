@@ -1,0 +1,368 @@
+use std::collections::VecDeque;
+
+use ixa::{calendar::Date, impl_derived_property, prelude::*};
+use serde::Serialize;
+
+use crate::{
+    Params,
+    itinerary_modifiers::create_itinerary_transition_matrix,
+    mobility::MobilityData,
+    population_loader::WorkId,
+    settings::{
+        ContextSettingExt, Person, SETTING_COUNT, SettingCategory, SettingMembershipMethod,
+    },
+};
+
+define_rng!(WorkplaceMobilityRng);
+
+// if true the person is not going to work
+// if false the person is going to work
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub struct WorkFromHome(pub bool);
+impl_property!(WorkFromHome, Person, default_const = WorkFromHome(false));
+
+#[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
+pub struct HasWorkplace(pub bool);
+impl_derived_property!(HasWorkplace, Person, [WorkId], [], |work_id| {
+    HasWorkplace(work_id.0.is_some())
+});
+
+#[derive(Default)]
+pub struct WorkplaceMobilityData {
+    working_population: u32,
+    mobility: VecDeque<(Date, f64)>,
+}
+
+impl WorkplaceMobilityData {
+    pub fn new() -> Self {
+        Self {
+            working_population: 0,
+            mobility: VecDeque::new(),
+        }
+    }
+
+    pub fn set_working_population(&mut self, working_population: u32) {
+        self.working_population = working_population;
+    }
+
+    pub fn get_working_population(&self) -> u32 {
+        self.working_population
+    }
+
+    pub fn store_mobility_data(&mut self, mobility: MobilityData) {
+        self.mobility = mobility.dates.into_iter().zip(mobility.values).collect();
+    }
+    pub fn next_data(&mut self) -> Option<(Date, f64)> {
+        self.mobility.pop_front()
+    }
+}
+
+define_data_plugin!(
+    WorkplaceMobilityDataPlugin,
+    WorkplaceMobilityData,
+    |context| {
+        let mut workplace_mobility_data = WorkplaceMobilityData::default();
+        let has_workplace_count =
+            context.query_entity_count(with!(Person, HasWorkplace(true))) as u32;
+        workplace_mobility_data.set_working_population(has_workplace_count);
+        workplace_mobility_data
+    }
+);
+
+pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
+    fn set_workplace_mobility_modifier(&mut self, mobility: MobilityData) {
+        self.get_data_mut(WorkplaceMobilityDataPlugin)
+            .store_mobility_data(mobility);
+
+        let mut activity_matrix = [[0.0; SETTING_COUNT]; SETTING_COUNT];
+        activity_matrix[SettingCategory::Work][SettingCategory::Home] = 1.0;
+        let itinerary_transition_matrix =
+            create_itinerary_transition_matrix(Some(activity_matrix), None, None);
+        self.setup_itinerary_modifier(
+            WorkFromHome(true),
+            itinerary_transition_matrix,
+            SettingMembershipMethod::EventDriven,
+        );
+
+        self.schedule_next_mobility_modifier(0.0);
+    }
+
+    fn schedule_next_mobility_modifier(&mut self, previous_value: f64) {
+        let next = self.get_data_mut(WorkplaceMobilityDataPlugin).next_data();
+        let Params { start_date, .. } = self.get_params();
+
+        let Some((date, value)) = next else {
+            return;
+        };
+
+        self.add_plan(start_date.days_until(date) as f64, move |context| {
+            context.update_workplace_mobility_modifier(value, previous_value);
+            context.schedule_next_mobility_modifier(value);
+        });
+    }
+
+    fn update_workplace_mobility_modifier(&mut self, value: f64, previous_value: f64) {
+        let working_population = self
+            .get_data(WorkplaceMobilityDataPlugin)
+            .get_working_population();
+        let current = (value * working_population as f64).round() as i32;
+        let previous = (previous_value * working_population as f64).round() as i32;
+        let people_to_work_from_home_count = current - previous;
+        if people_to_work_from_home_count == 0 {
+            // no change in the number of people working from home, do nothing
+        } else if people_to_work_from_home_count > 0 {
+            // in this case more people will be working than from home than the previous day, so
+            // we we need to sample people and set their working from home status to true
+            let people_to_work_from_home_sample = self.sample_entities(
+                WorkplaceMobilityRng,
+                with!(Person, WorkFromHome(false)),
+                people_to_work_from_home_count as usize,
+            );
+            for person in people_to_work_from_home_sample {
+                self.set_property::<Person, WorkFromHome>(person, WorkFromHome(true));
+            }
+        } else if people_to_work_from_home_count < 0 {
+            // in this case more people will be going to work than the previous day, so
+            // we need to sample people and set their working from home status to false
+            let people_to_stop_work_from_home_sample = self.sample_entities(
+                WorkplaceMobilityRng,
+                with!(Person, WorkFromHome(true)),
+                (-people_to_work_from_home_count) as usize, // since there is a decrease in people working from home, we take the absolute value
+            );
+            for person in people_to_stop_work_from_home_sample {
+                self.set_property::<Person, WorkFromHome>(person, WorkFromHome(false));
+            }
+        }
+    }
+}
+impl ContextWorkplaceMobilityExt for Context {}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::Age;
+    use crate::itinerary_manager::ContextItineraryModifierExt;
+    use crate::parameters::{GlobalParams, Params, SettingProperties};
+    use crate::pop_reader::parser::{parse_fips_home_id, parse_fips_workplace_id};
+    use crate::settings::{Itinerary, Person, SettingCategory, SettingCode, is_an_active_member};
+    use ixa::{ExecutionPhase, HashMap};
+
+    fn setup() -> Context {
+        let mut context = Context::new();
+        let parameters = Params {
+            settings_properties: HashMap::from_iter(
+                [
+                    (SettingCategory::Home, SettingProperties { alpha: 0.0 }),
+                    (SettingCategory::School, SettingProperties { alpha: 0.0 }),
+                    (SettingCategory::Work, SettingProperties { alpha: 0.0 }),
+                    (SettingCategory::Community, SettingProperties { alpha: 0.0 }),
+                ]
+                .into_iter()
+                .collect::<HashMap<_, _>>(),
+            ),
+            itinerary_ratios: HashMap::from_iter([
+                (SettingCategory::Home, 0.25),
+                (SettingCategory::School, 0.25),
+                (SettingCategory::Work, 0.25),
+                (SettingCategory::Community, 0.25),
+            ]),
+            ..Default::default()
+        };
+        context
+            .set_global_property_value(GlobalParams, parameters)
+            .unwrap();
+        crate::settings::init(&mut context).unwrap();
+        context
+    }
+
+    fn check_workplace_itineraries(
+        context: &Context,
+        working_expected: Itinerary,
+        non_working_expected: Itinerary,
+    ) {
+        for person in context.query_result_iterator(with!(Person, WorkFromHome(false))) {
+            let itinerary = context.get_itinerary(person);
+            assert_eq!(itinerary, working_expected.itinerary_ratios);
+        }
+        for person in context.query_result_iterator(with!(Person, WorkFromHome(true))) {
+            let itinerary = context.get_itinerary(person);
+            assert_eq!(itinerary, non_working_expected.itinerary_ratios);
+        }
+    }
+
+    fn check_setting_membership(context: &mut Context, workplace_code: SettingCode) {
+        for person in context
+            .query_result_iterator(with!(Person, WorkFromHome(false)))
+            .collect::<Vec<EntityId<Person>>>()
+        {
+            assert!(is_an_active_member(context, person, workplace_code));
+        }
+        for person in context
+            .query_result_iterator(with!(Person, WorkFromHome(true)))
+            .collect::<Vec<EntityId<Person>>>()
+        {
+            assert!(!is_an_active_member(context, person, workplace_code));
+        }
+    }
+
+    #[test]
+    fn test_update_workplace_mobility() {
+        let mut context = setup();
+        let workplace_code = SettingCode(parse_fips_workplace_id(b"16037960200003").unwrap().1);
+        let home_code = SettingCode(parse_fips_home_id(b"16037960200002").unwrap().1);
+        let community_code = home_code.extract_community();
+        for i in 0..10 {
+            let p = context.add_entity(with!(Person, Age(11))).unwrap();
+            if i % 2 == 0 {
+                context.set_property::<Person, WorkFromHome>(p, WorkFromHome(true));
+            }
+            context.set_property(
+                p,
+                Itinerary {
+                    setting_ids: [
+                        Some(home_code),
+                        Some(workplace_code),
+                        None,
+                        Some(community_code),
+                    ],
+                    itinerary_ratios: [0.3, 0.5, 0.0, 0.2],
+                },
+            );
+        }
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkFromHome(false))),
+            5
+        );
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkFromHome(true))),
+            5
+        );
+        context.update_workplace_mobility_modifier(0.2, 0.5);
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkFromHome(false))),
+            8
+        );
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkFromHome(true))),
+            2
+        );
+        context.update_workplace_mobility_modifier(0.6, 0.2);
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkFromHome(false))),
+            4
+        );
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkFromHome(true))),
+            6
+        );
+        context.update_workplace_mobility_modifier(1.0, 0.6);
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkFromHome(false))),
+            0
+        );
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkFromHome(true))),
+            10
+        );
+        context.update_workplace_mobility_modifier(0.0, 1.0);
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkFromHome(false))),
+            10
+        );
+        assert_eq!(
+            context.query_entity_count(with!(Person, WorkFromHome(true))),
+            0
+        );
+    }
+
+    #[test]
+    fn test_set_workplace_mobility() {
+        let mut context = setup();
+        let workplace_code = SettingCode(parse_fips_workplace_id(b"16037960200003").unwrap().1);
+        let home_code = SettingCode(parse_fips_home_id(b"16037960200002").unwrap().1);
+        let community_code = home_code.extract_community();
+        let working_itinerary = Itinerary {
+            setting_ids: [
+                Some(home_code),
+                Some(workplace_code),
+                None,
+                Some(community_code),
+            ],
+            itinerary_ratios: [0.3, 0.5, 0.0, 0.2],
+        };
+        let non_working_itinerary = Itinerary {
+            setting_ids: [
+                Some(home_code),
+                Some(workplace_code),
+                None,
+                Some(community_code),
+            ],
+            itinerary_ratios: [0.8, 0.0, 0.0, 0.2],
+        };
+        for _ in 0..10 {
+            let p = context.add_entity(with!(Person, Age(11))).unwrap();
+            context.set_property::<Person, WorkFromHome>(p, WorkFromHome(false));
+            context.set_property(p, working_itinerary);
+        }
+
+        let mobility_data: MobilityData = MobilityData {
+            dates: vec![
+                Date::new(2020, 1, 1).unwrap(),
+                Date::new(2020, 1, 2).unwrap(),
+                Date::new(2020, 1, 3).unwrap(),
+                Date::new(2020, 1, 4).unwrap(),
+            ],
+            values: vec![0.0, 0.4, 0.5, 0.1],
+        };
+        context.set_workplace_mobility_modifier(mobility_data);
+        context.add_plan_with_phase(
+            1.0,
+            move |context| {
+                assert_eq!(
+                    context.query_entity_count(with!(Person, WorkFromHome(false))),
+                    6
+                );
+                assert_eq!(
+                    context.query_entity_count(with!(Person, WorkFromHome(true))),
+                    4
+                );
+                check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
+                check_setting_membership(context, workplace_code);
+            },
+            ExecutionPhase::Last,
+        );
+        context.add_plan_with_phase(
+            2.0,
+            move |context| {
+                assert_eq!(
+                    context.query_entity_count(with!(Person, WorkFromHome(false))),
+                    5
+                );
+                assert_eq!(
+                    context.query_entity_count(with!(Person, WorkFromHome(true))),
+                    5
+                );
+                check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
+                check_setting_membership(context, workplace_code);
+            },
+            ExecutionPhase::Last,
+        );
+        context.add_plan_with_phase(
+            3.0,
+            move |context| {
+                assert_eq!(
+                    context.query_entity_count(with!(Person, WorkFromHome(false))),
+                    9
+                );
+                assert_eq!(
+                    context.query_entity_count(with!(Person, WorkFromHome(true))),
+                    1
+                );
+                check_workplace_itineraries(context, working_itinerary, non_working_itinerary);
+                check_setting_membership(context, workplace_code);
+            },
+            ExecutionPhase::Last,
+        );
+        context.execute();
+    }
+}
