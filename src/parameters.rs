@@ -350,13 +350,25 @@ fn validate_inputs(parameters: &Params) -> Result<(), Box<dyn std::error::Error 
         mobility.validate()?;
     }
 
+    let community_file = parameters
+        .mobility
+        .as_ref()
+        .and_then(|m| m.community_file.as_ref());
+    let workplace_file = parameters
+        .mobility
+        .as_ref()
+        .and_then(|m| m.workplace_file.as_ref());
     for intervention in &parameters.interventions {
-        if (intervention.modifier == Modifier::CommunityMobilityReduction
-            || intervention.modifier == Modifier::WorkplaceMobilityReduction)
-            && parameters.mobility.is_some()
+        if intervention.modifier == Modifier::CommunityMobilityReduction && community_file.is_some()
         {
             return Err(Box::new(ModelError::ModelError(
-                "Workplace and community mobility reduction interventions cannot be used when mobility data is provided.".to_string(),
+                "Community mobility reduction interventions cannot be used when community mobility data is provided.".to_string(),
+            )));
+        }
+        if intervention.modifier == Modifier::WorkplaceMobilityReduction && workplace_file.is_some()
+        {
+            return Err(Box::new(ModelError::ModelError(
+                "Workplace mobility reduction interventions cannot be used when workplace mobility data is provided.".to_string(),
             )));
         }
     }

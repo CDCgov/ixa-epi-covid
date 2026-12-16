@@ -70,14 +70,19 @@ impl MobilityData {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct MobilityParameters {
     pub scale: f64,
-    pub community_file: PathBuf,
-    pub workplace_file: PathBuf,
+    pub community_file: Option<PathBuf>,
+    pub workplace_file: Option<PathBuf>,
 }
 impl MobilityParameters {
     pub fn validate(&self) -> Result<(), ModelError> {
         if !(0.0..=1.0).contains(&self.scale) {
             return Err(ModelError::ModelError(
                 "Mobility scale must be between 0 and 1 inclusive".to_string(),
+            ));
+        }
+        if self.community_file.is_none() && self.workplace_file.is_none() {
+            return Err(ModelError::ModelError(
+                "Either community_file or workplace_file must be provided".to_string(),
             ));
         }
         Ok(())
@@ -107,23 +112,24 @@ fn read_mobility_data(
 }
 
 pub fn init(context: &mut Context) -> Result<(), ModelError> {
-    let Params {
-        max_time,
-        start_date,
-        mobility,
-        ..
-    } = context.get_params();
-    let start_date = *start_date;
-    let max_time = *max_time;
+    let (start_date, max_time, mobility) = {
+        let params = context.get_params();
+        (params.start_date, params.max_time, params.mobility.clone())
+    };
     if let Some(mobility) = mobility {
-        let community_mobility =
-            read_mobility_data(&mobility.community_file, mobility.scale, start_date)?;
-        community_mobility.validate(max_time, start_date)?;
-        let workplace_mobility =
-            read_mobility_data(&mobility.workplace_file, mobility.scale, start_date)?;
-        workplace_mobility.validate(max_time, start_date)?;
-        context.set_community_mobility_modifier(community_mobility);
-        context.set_workplace_mobility_modifier(workplace_mobility);
+        if let Some(community_file) = &mobility.community_file {
+            let community_mobility =
+                read_mobility_data(community_file, mobility.scale, start_date)?;
+            community_mobility.validate(max_time, start_date)?;
+            context.set_community_mobility_modifier(community_mobility);
+        }
+
+        if let Some(workplace_file) = &mobility.workplace_file {
+            let workplace_mobility =
+                read_mobility_data(workplace_file, mobility.scale, start_date)?;
+            workplace_mobility.validate(max_time, start_date)?;
+            context.set_workplace_mobility_modifier(workplace_mobility);
+        }
     }
     Ok(())
 }
@@ -221,8 +227,8 @@ mod test {
     fn test_validate_mobility_parameters() {
         let mut parameters = MobilityParameters {
             scale: 0.5,
-            community_file: PathBuf::from("community.csv"),
-            workplace_file: PathBuf::from("workplace.csv"),
+            community_file: Some(PathBuf::from("community.csv")),
+            workplace_file: Some(PathBuf::from("workplace.csv")),
         };
 
         for scale in [0.0, 0.5, 1.0] {
@@ -240,6 +246,27 @@ mod test {
                 "Accepted invalid scale: {scale}"
             );
         }
+
+        parameters.scale = 0.5;
+        parameters.community_file = None;
+        parameters.workplace_file = None;
+        assert!(
+            parameters.validate().is_err(),
+            "Accepted parameters with both mobility files missing"
+        );
+
+        parameters.community_file = Some(PathBuf::from("community.csv"));
+        assert!(
+            parameters.validate().is_ok(),
+            "Rejected parameters with only community file"
+        );
+
+        parameters.community_file = None;
+        parameters.workplace_file = Some(PathBuf::from("workplace.csv"));
+        assert!(
+            parameters.validate().is_ok(),
+            "Rejected parameters with only workplace file"
+        );
     }
 
     #[test]
