@@ -98,7 +98,41 @@
                 "delay_symptoms_to_isolation": 1
             }}
         },
-        "interventions": [],
+        "interventions": [
+            {
+                "modifier":"MaskMandate",
+                "geography": {"type": "State", "code": "56"},
+                "acceptance_probability": 0.9,
+                "trigger": {
+                    "Time": {
+                        "start_time": 25,
+                        "duration": 100
+                    }
+                }
+            },
+            {
+                "modifier":"SchoolClosure",
+                "geography": {"type": "State", "code": "56"},
+                "acceptance_probability": 1.0,
+                "trigger": {
+                    "Time": {
+                        "start_time": 25,
+                        "duration": 50
+                    }
+                }
+            },
+            {
+                "modifier":"IsolationGuidance",
+                "geography": {"type": "State", "code": "56"},
+                "acceptance_probability": 0.5,
+                "trigger": {
+                    "Time": {
+                        "start_time": 25,
+                        "duration": 100
+                    }
+                }
+            }
+        ],
         "prevalence_report": {
             "write": true,
             "filename": "person_property_count.csv",
