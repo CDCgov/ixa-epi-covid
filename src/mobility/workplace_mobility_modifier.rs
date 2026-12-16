@@ -105,39 +105,32 @@ pub trait ContextWorkplaceMobilityExt: PluginContext + ContextSettingExt {
         let working_population = self
             .get_data(WorkplaceMobilityDataPlugin)
             .get_working_population();
-        match (value, previous_value) {
+        let current = (value * working_population as f64).round() as i32;
+        let previous = (previous_value * working_population as f64).round() as i32;
+        let people_to_work_from_home_count = current - previous;
+        if people_to_work_from_home_count == 0 {
+            // no change in the number of people working from home, do nothing
+        } else if people_to_work_from_home_count > 0 {
             // in this case more people will be working than from home than the previous day, so
             // we we need to sample people and set their working from home status to true
-            (v, p) if v > p => {
-                let prop_start_work_from_home = v - p; // the proportion of the working population that will start working from home
-                let people_to_work_from_home_count =
-                    (prop_start_work_from_home * working_population as f64).round() as usize;
-                let people_to_work_from_home_sample = self.sample_entities(
-                    WorkplaceMobilityRng,
-                    with!(Person, WorkFromHome(false)),
-                    people_to_work_from_home_count,
-                );
-                for person in people_to_work_from_home_sample {
-                    self.set_property::<Person, WorkFromHome>(person, WorkFromHome(true));
-                }
+            let people_to_work_from_home_sample = self.sample_entities(
+                WorkplaceMobilityRng,
+                with!(Person, WorkFromHome(false)),
+                people_to_work_from_home_count as usize,
+            );
+            for person in people_to_work_from_home_sample {
+                self.set_property::<Person, WorkFromHome>(person, WorkFromHome(true));
             }
+        } else if people_to_work_from_home_count < 0 {
             // in this case more people will be going to work than the previous day, so
             // we need to sample people and set their working from home status to false
-            (v, p) if v < p => {
-                let prop_stop_work_from_home = p - v; // the proportion of the working population that will stop working from home
-                let people_stop_work_from_home_count =
-                    (prop_stop_work_from_home * working_population as f64).round() as usize;
-                let people_to_stop_work_from_home_sample = self.sample_entities(
-                    WorkplaceMobilityRng,
-                    with!(Person, WorkFromHome(true)),
-                    people_stop_work_from_home_count,
-                );
-                for person in people_to_stop_work_from_home_sample {
-                    self.set_property::<Person, WorkFromHome>(person, WorkFromHome(false));
-                }
-            }
-            _ => {
-                // v == p or Unordered comparisons (NaN), do nothing. Unordered comparisons should not occur due to prior validation.
+            let people_to_stop_work_from_home_sample = self.sample_entities(
+                WorkplaceMobilityRng,
+                with!(Person, WorkFromHome(true)),
+                (-people_to_work_from_home_count) as usize, // since there is a decrease in people working from home, we take the absolute value
+            );
+            for person in people_to_stop_work_from_home_sample {
+                self.set_property::<Person, WorkFromHome>(person, WorkFromHome(false));
             }
         }
     }
