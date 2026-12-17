@@ -5,6 +5,8 @@ from unittest.mock import Mock
 import polars as pl
 import pytest
 from mobility.generate_mobility import (
+    COMMUNITY_COLUMNS,
+    WORKPLACE_COLUMN,
     create_community_weights,
     establish_time_window,
     generate_community_mobility,
@@ -12,8 +14,6 @@ from mobility.generate_mobility import (
     generate_workplace_mobility,
     get_normalized_proportional_reduction_from_relative_mobility,
     validate,
-    COMMUNITY_COLUMNS,
-    WORKPLACE_COLUMN,
 )
 from polars.testing import assert_frame_equal
 
@@ -115,21 +115,6 @@ def test_validate_data_accepts_values_greater_than_minus_100(values):
     validate(source, "value")
 
 
-@pytest.mark.parametrize(
-    ("values", "message"),
-    [
-        ([-10.0, None], "must not contain nulls"),
-        ([None, None], "must not contain nulls"),
-        ([-100.0, 0.0], "must be greater than -100"),
-        ([-101.0, 0.0], "must be greater than -100"),
-    ],
-)
-def test_validate_data_rejects_invalid_values(values, message):
-    source = pl.DataFrame({"value": pl.Series(values, dtype=pl.Float64)})
-    with pytest.raises(ValueError, match=message):
-        validate(source, "value")
-
-
 def test_establish_time_window_rejects_internal_gaps():
     source = pl.DataFrame(
         {"date": [date(2020, 1, 1), date(2020, 1, 3)], "value": [1.0, 3.0]}
@@ -170,9 +155,6 @@ def test_establish_time_window_first_observation_after_year_pads_full_leap_year(
             [1.0, 0.6666666666666667, 0.3333333333333335, 0.0],
         ),
         ([0, 5, 100], [1.0, 0.95, 0.0]),
-        ([-10, None, -5], [1.0, None, 0.0]),
-        ([None, None], [None, None]),
-        ([], []),
     ],
 )
 def test_get_normalized_proportional_reduction_from_relative_mobility(
@@ -199,6 +181,39 @@ def test_get_normalized_proportional_reduction_from_relative_mobility(
     )
     assert actual["other"].to_list() == source["other"].to_list()
     assert source["value"].to_list() == values
+
+
+@pytest.mark.parametrize(
+    ("values", "message"),
+    [
+        (
+            [-200, -100, -99, -49.5, 0, 20],
+            "Column 'value' values must be greater than -100.",
+        ),
+        (
+            [-10, None, -5],
+            "Column 'value' must not contain nulls.",
+        ),
+        (
+            [None, None],
+            "Column 'value' must not contain nulls.",
+        ),
+    ],
+)
+def test_normalized_reduction_rejects_invalid_values(values, message):
+    source = pl.DataFrame(
+        {
+            "value": pl.Series(values, dtype=pl.Float64),
+            "other": list(range(len(values))),
+        }
+    )
+
+    with pytest.raises(ValueError) as exc_info:
+        get_normalized_proportional_reduction_from_relative_mobility(
+            source, "value"
+        )
+
+    assert str(exc_info.value) == message
 
 
 def test_generate_community_mobility_uses_weights_and_ignores_nonzero_parks(

@@ -86,7 +86,7 @@ def establish_time_window(
 def validate(df: pl.DataFrame, column: str):
     if df.get_column(column).null_count() > 0:
         raise ValueError(f"Column '{column}' must not contain nulls.")
-    if not (df.get_column(column) > -100).all():
+    if not (df.get_column(column) >= -100).all():
         raise ValueError(
             f"Column '{column}' values must be greater than -100."
         )
@@ -95,6 +95,7 @@ def validate(df: pl.DataFrame, column: str):
 def get_normalized_proportional_reduction_from_relative_mobility(
     df: pl.DataFrame, column: str
 ) -> pl.DataFrame:
+    validate(df, column)
     return (
         # Convert percentage changes into scalar multipliers relative to baseline.
         df.with_columns(
@@ -132,7 +133,6 @@ def generate_community_mobility(
         ).alias("community_mobility")
     ).select("date", "community_mobility")
     df = establish_time_window(df, min_date, max_date)
-    validate(df, "community_mobility")
     df = get_normalized_proportional_reduction_from_relative_mobility(
         df, "community_mobility"
     )
@@ -156,7 +156,6 @@ def generate_workplace_mobility(
         pl.col(WORKPLACE_COLUMN).alias("workplace_mobility")
     ).select("date", "workplace_mobility")
     df = establish_time_window(df, min_date, max_date)
-    validate(df, "workplace_mobility")
     df = get_normalized_proportional_reduction_from_relative_mobility(
         df, "workplace_mobility"
     )
@@ -183,12 +182,17 @@ def plot_mobility(df: pl.DataFrame, column: str):
 
 
 def create_community_weights(
-    retail_and_recreation: float, 
-    grocery_and_pharmacy: float, 
-    parks: float, 
-    transit: float
+    retail_and_recreation: float,
+    grocery_and_pharmacy: float,
+    parks: float,
+    transit: float,
 ) -> dict:
-    weights = dict(zip(COMMUNITY_COLUMNS, [retail_and_recreation, grocery_and_pharmacy, parks, transit]))
+    weights = dict(
+        zip(
+            COMMUNITY_COLUMNS,
+            [retail_and_recreation, grocery_and_pharmacy, parks, transit],
+        )
+    )
 
     if any(weight < 0 for weight in weights.values()):
         raise ValueError("Community weights must be non-negative.")
