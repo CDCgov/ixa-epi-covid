@@ -79,12 +79,12 @@ impl ContextCommunityMobilityModifierExt for Context {}
 #[cfg(test)]
 mod test {
     use super::*;
+    use crate::Age;
+    use crate::calendar::{CalendarGroup, CalendarModifier, CalendarModifierType};
     use crate::itinerary_manager::ContextItineraryModifierExt;
     use crate::parameters::{GlobalParams, Params, SettingProperties};
     use crate::pop_reader::parser::{parse_fips_home_id, parse_fips_school_id};
-    use crate::school_calendar::{SchoolCalendarModifier, SchoolCalendarModifierType};
     use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
-    use crate::{Age, school_calendar};
     use ixa::{ExecutionPhase, HashMap, assert_almost_eq};
 
     fn setup() -> Context {
@@ -106,11 +106,12 @@ mod test {
                 (SettingCategory::Work, 0.25),
                 (SettingCategory::Community, 0.25),
             ]),
-            school_calendar: vec![SchoolCalendarModifier {
-                modifier: SchoolCalendarModifierType::Weekend,
-                activates_at: 3.0,
-                prop_school_time_to_home: 0.5,
-                prop_school_time_to_comm: 0.5,
+            calendar: vec![CalendarModifier {
+                group: CalendarGroup::Student,
+                modifier: CalendarModifierType::Weekend,
+                activates_at: None,
+                prop_time_to_home: 0.5,
+                prop_time_to_comm: 0.5,
                 deactivates_at: None,
             }],
             ..Default::default()
@@ -119,6 +120,7 @@ mod test {
             .set_global_property_value(GlobalParams, parameters)
             .unwrap();
         crate::settings::init(&mut context).unwrap();
+        crate::parameters::init(&mut context).unwrap();
         context
     }
 
@@ -280,7 +282,8 @@ mod test {
             values: vec![0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
         };
         context.set_community_mobility_modifier(mobility_data);
-        school_calendar::init(&mut context);
+        crate::calendar::init(&mut context).unwrap();
+
         context.add_plan_with_phase(
             1.0,
             move |context| {

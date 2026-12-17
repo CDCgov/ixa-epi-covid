@@ -1,4 +1,5 @@
 pub mod abort_run;
+pub mod calendar;
 pub mod error;
 pub mod geography;
 pub mod infection_importation;
@@ -16,7 +17,6 @@ pub mod pop_reader;
 pub mod population_loader;
 pub mod rate_fns;
 pub mod reports;
-pub mod school_calendar;
 mod setting_code;
 pub mod settings;
 pub mod symptom_status_manager;
