@@ -1,6 +1,6 @@
-# IXA-EPI-COVID
+# Ixa-EPI-COVID
 
-This project presents a general transmission model implemented in ixa, the Center for Forecasting and Outbreak Analytics' agent-based modeling framework. Our goal is to develop a model that can appropriately represent all stages of a respiratory disease outbreak, including case importation, a detailed transmission model accounting for time-varying infectiousness and immunity, and the assessment of non-pharmaceutical interventions. This model is a next generation update of [ixa-epi-isolation](https://github.com/CDCgov/ixa-epi-isolation).
+This project presents a general transmission model implemented in Ixa, the Center for Forecasting and Outbreak Analytics' agent-based modeling framework. Our goal is to develop a model that can appropriately represent all stages of a respiratory disease outbreak, including case importation, a detailed transmission model accounting for time-varying infectiousness and immunity, and the assessment of non-pharmaceutical interventions. This model is a next generation update of [ixa-epi-isolation](https://github.com/CDCgov/ixa-epi-isolation).
 
 ## Project Admin
 
@@ -24,24 +24,29 @@ cargo run -- -c input/input.json -o output
 
 ### Synthetic Population
 
-The model requires a compatible synthetic population CSV in the person-record format supported by `pop_reader`. A small test file is included at `input/people_test.csv`. To generate larger populations, first install R dependencies and set up a [Census Bureau API key](https://api.census.gov/data/key_signup.html) in `.env` as `CENSUS_API_KEY`:
+The model requires a compatible synthetic population CSV in the person-record format supported by `pop_reader`. A small test file is included at `input/people_test.csv`. To generate larger populations, set up a [Census Bureau API key](https://api.census.gov/data/key_signup.html) in `.env` as `CENSUS_API_KEY` (only needed when the PUMS data for the state is not already cached in `input/`). Generation is done by the `create_synthetic_population` Python package in `packages/create_synthetic_population`, which is installed by `make uv-sync`:
 
 ```bash
-make setup-r
-make synthetic-population             # default: WY, 1000 people
-make synthetic-population STATE=NY N=50000  # custom state and size
+make synthetic-population                      # default: WY, 1000 people
+make synthetic-population STATE=NY SIZE=50000  # custom state and size
 ```
+
+Output files are written to `input/synth_pop_people_<STATE>_<SIZE>.csv` and `input/synth_pop_region_<STATE>_<SIZE>.csv`, with `SIZE` formatted with underscores (e.g., `WY_1_000_000`). Note that `make synthetic-population` regenerates and overwrites these files if they already exist, whereas the `run`, `profile`, and `bench` targets only generate a population file if it is missing. To run the package's tests, use `make test-syn-pop`.
 
 ### Make Targets
 
 | Target | Description |
 |--------|-------------|
-| `make run` | Run the model with default config |
-| `make run-1m` | Generate a 1M WY population and run the model with it |
-| `make run-10m` | Generate a 10M WY population and run the model with it |
-| `make synthetic-population` | Generate a synthetic population (configurable via `STATE` and `N`) |
+| `make uv-sync` | Initialize the uv environment (including workspace packages) |
+| `make run` | Generate (if missing) a synthetic population for `STATE`/`SIZE` (default WY, 1000) and run the model with it |
+| `make run-small` / `run-large` / `run-xl` | `make run` with `SIZE` of 10_000 / 1_000_000 / 10_000_000 |
+| `make synthetic-population` | Generate a synthetic population (configurable via `STATE` and `SIZE`) |
+| `make test-syn-pop` | Run the synthetic population generator tests |
+| `make clean-synthetic-population` | Delete generated population CSVs, optionally narrowed by `STATE` and/or `SIZE` |
 | `make profile` | Profile the model with [samply](https://github.com/mstange/samply) (configurable, see below) |
-| `make setup-r` | Install required R packages |
+| `make profile-small` / `profile-large` / `profile-xl` | `make profile` with `SIZE` of 10_000 / 1_000_000 / 10_000_000 |
+| `make bench` | Run the `infection_loop` benchmarks (generates WY 10_000 and 100_000 populations if missing) |
+| `make bench-compare` | Compare benchmarks against a base ref (`BASE`, default `HEAD`) |
 
 You can also override the population file directly via CLI with `--synth-population`:
 
@@ -51,16 +56,16 @@ cargo run --release -- -c input/input.json -o output --synth-population path/to/
 
 ### Profiling
 
-`make profile` runs the model under [samply](https://github.com/mstange/samply), which opens the Firefox Profiler with a call tree and flame graph. Press `Ctrl+C` to stop early — samply will still capture the profile. You can also `Ctrl+C` any `make run-*` target to kill the simulation early.
+`make profile` runs the model under [samply](https://github.com/mstange/samply), which opens the Firefox Profiler with a call tree and flame graph. Press `Ctrl+C` to stop early — samply will still capture the profile. You can also `Ctrl+C` any `make run*` target to kill the simulation early. If the population file for the requested `STATE` and `SIZE` does not exist, it is generated first.
 
 ```bash
-make profile                                          # 1M population, no ixa spans
-make profile PROFILE_SIZE=10m                         # 10M population
-make profile PROFILE_FEATURES=profiling               # with ixa span instrumentation
-make profile PROFILE_SIZE=10m PROFILE_FEATURES=profiling  # both
+make profile                            # WY, 1000 people
+make profile STATE=WY SIZE=1_000_000    # custom state and size
+make profile-large                      # shortcut for SIZE=1_000_000
+make profile-xl                         # shortcut for SIZE=10_000_000
 ```
 
-The `profiling` Cargo feature enables ixa's built-in span timing (`open_span`/`Span::drop`). This adds ~25% overhead, so it's off by default for samply runs. The `run`, `run-1m`, and `run-10m` targets enable it for ixa's own profiling output.
+The `profiling` Cargo feature enables Ixa's built-in span timing (`open_span`/`Span::drop`). This adds ~25% overhead, so it's off by default for samply runs. The `run*` targets enable that feature for Ixa's own profiling output.
 
 ### Calibration
 
