@@ -12,17 +12,10 @@ from mobility.generate_mobility import (
     generate_workplace_mobility,
     get_normalized_proportional_reduction_from_relative_mobility,
     validate,
+    COMMUNITY_COLUMNS,
+    WORKPLACE_COLUMN,
 )
 from polars.testing import assert_frame_equal
-
-COMMUNITY_COLUMNS = [
-    "retail_and_recreation_percent_change_from_baseline",
-    "grocery_and_pharmacy_percent_change_from_baseline",
-    "parks_percent_change_from_baseline",
-    "transit_stations_percent_change_from_baseline",
-]
-
-WORKPLACE_COLUMN = "workplaces_percent_change_from_baseline"
 
 INPUT_PATH = Path("input")
 MIN_DATE = date(2020, 1, 1)
@@ -32,8 +25,8 @@ MAX_DATE = date(2020, 1, 3)
 @pytest.fixture
 def community_weights():
     return create_community_weights(
-        retail=0.34,
-        grocery=0.33,
+        retail_and_recreation=0.34,
+        grocery_and_pharmacy=0.33,
         parks=0.0,
         transit=0.33,
     )
@@ -162,7 +155,7 @@ def test_establish_time_window_first_observation_after_year_pads_full_leap_year(
     ("values", "expected"),
     [
         (
-            [-200, -100, -99, -49.5, 0, 20],
+            [-100, -50, -49.5, -24.75, 0, 10],
             [
                 1.0,
                 0.5454545454545454,
@@ -299,8 +292,8 @@ def test_generate_mobility_data_load_failure_creates_no_outputs(
             plot=False,
             min_date=MIN_DATE,
             max_date=MAX_DATE,
-            retail=0.34,
-            grocery=0.33,
+            retail_and_recreation=0.34,
+            grocery_and_pharmacy=0.33,
             parks=0.0,
             transit=0.33,
         )

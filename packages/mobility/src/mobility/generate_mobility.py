@@ -96,19 +96,23 @@ def get_normalized_proportional_reduction_from_relative_mobility(
     df: pl.DataFrame, column: str
 ) -> pl.DataFrame:
     return (
+        # Convert percentage changes into scalar multipliers relative to baseline.
         df.with_columns(
             (1.0 + pl.col(column) / 100).alias("scalar_coefficient")
         )
+        # Scale multipliers relative to the maximum observed mobility.
         .with_columns(
             (
                 pl.col("scalar_coefficient") / pl.max("scalar_coefficient")
             ).alias("proportional_" + column)
         )
+        # Express mobility as a reduction from the observed maximum.
         .with_columns(
             (1 - pl.col("proportional_" + column)).alias(
                 "proportional_reduction_" + column
             )
         )
+        # Normalize reductions by the largest reduction (if nonzero).
         .with_columns(
             (
                 pl.col("proportional_reduction_" + column)
@@ -179,9 +183,12 @@ def plot_mobility(df: pl.DataFrame, column: str):
 
 
 def create_community_weights(
-    retail: float, grocery: float, parks: float, transit: float
+    retail_and_recreation: float, 
+    grocery_and_pharmacy: float, 
+    parks: float, 
+    transit: float
 ) -> dict:
-    weights = dict(zip(COMMUNITY_COLUMNS, [retail, grocery, parks, transit]))
+    weights = dict(zip(COMMUNITY_COLUMNS, [retail_and_recreation, grocery_and_pharmacy, parks, transit]))
 
     if any(weight < 0 for weight in weights.values()):
         raise ValueError("Community weights must be non-negative.")
@@ -200,13 +207,13 @@ def generate_mobility_data(
     plot: bool,
     min_date: date,
     max_date: date,
-    retail: float,
-    grocery: float,
+    retail_and_recreation: float,
+    grocery_and_pharmacy: float,
     parks: float,
     transit: float,
 ) -> pl.DataFrame:
     community_weights = create_community_weights(
-        retail, grocery, parks, transit
+        retail_and_recreation, grocery_and_pharmacy, parks, transit
     )
     df = load_state(state, cache, output)
     community_df = generate_community_mobility(

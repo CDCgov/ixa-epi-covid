@@ -26,6 +26,8 @@ $$
 n_t = \frac{r_t}{\max\limits_t r_t}
 $$
 
+This normalization then allows scaling of the mobility curve to represent more or less mobility reduction while maintaining the shape. This is done when running ixa-epi-covid with a single parameter.
+
 ## Getting started
 
 To generate mobility for Indiana, run the following command. This will download and cache the latest google mobility dataset and create the dataset for Indiana community and workplace mobility. The cached file and output files will be written to the `input` folder.
