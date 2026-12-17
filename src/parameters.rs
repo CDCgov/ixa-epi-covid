@@ -61,7 +61,7 @@ pub struct Params {
     pub max_time: f64,
     /// The start date of the simulation.
     #[calendar(reference)]
-    pub start_date: Option<Date>,
+    pub start_date: Date,
     /// The path to the synthetic population file loaded in `population_loader`
     pub synth_population_file: PathBuf,
     /// The proportion of initial people who are infectious when we seed the population.
@@ -441,6 +441,9 @@ pub fn init(context: &mut Context) -> Result<(), IxaError> {
     ordered_attack_rate_age_groups.sort();
     let _ =
         context.set_global_property_value(AttackRateAgeGroupsParam, ordered_attack_rate_age_groups);
+    let start_date = context.get_params().start_date;
+    context.set_start_date(start_date);
+    context.set_week_system(Params::WEEK_SYSTEM);
     Ok(())
 }
 
@@ -449,7 +452,7 @@ impl Default for Params {
         Params {
             seed: 0,
             max_time: 0.0,
-            start_date: None,
+            start_date: Date::new(2020, 1, 1).unwrap(),
             synth_population_file: PathBuf::new(),
             initial_prevalence: 0.0,
             imported_cases_timeseries: ImportCasesFromFile {

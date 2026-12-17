@@ -9,8 +9,8 @@ use crate::{
         SettingMembershipMethod,
     },
 };
-use ixa::{calendar::Weekday, impl_derived_property, prelude::*};
 use ixa::calendar;
+use ixa::{calendar::Weekday, impl_derived_property, prelude::*};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Serialize, Hash)]
@@ -75,7 +75,9 @@ impl CalendarModifier {
             ));
         }
 
-        if let Some(activates_at) = self.activates_at && activates_at < 0.0 {
+        if let Some(activates_at) = self.activates_at
+            && activates_at < 0.0
+        {
             return Err(ModelError::ModelError(
                 "activates_at must be >= 0.0".to_string(),
             ));
@@ -109,7 +111,7 @@ impl CalendarModifier {
 
 impl PartialEq for CalendarModifier {
     fn eq(&self, other: &Self) -> bool {
-            self.prop_time_to_home.to_bits() == other.prop_time_to_home.to_bits()
+        self.prop_time_to_home.to_bits() == other.prop_time_to_home.to_bits()
             && self.prop_time_to_comm.to_bits() == other.prop_time_to_comm.to_bits()
             && match (self.deactivates_at, other.deactivates_at) {
                 (Some(a), Some(b)) => a.to_bits() == b.to_bits(),
@@ -165,25 +167,18 @@ fn define_calendar_itinerary_modifier(
     matrix[category][SettingCategory::Community] = modifier.prop_time_to_comm;
 
     let acceptance: AcceptanceFunction = match modifier.modifier {
-        CalendarModifierType::Weekend => {
-            Box::new(move |context, _person_id| {
-                let date = context.get_current_date();
-                println!("within acceptance {:?}", date);
-                if let Some(date) = date {
-                    match date.weekday() {
-                        Weekday::Saturday | Weekday::Sunday => true,
-                        _ => false,
-                    }
-                } else {
-                    false
-                }
-            })
-        }
+        CalendarModifierType::Weekend => Box::new(move |context, _person_id| {
+            let date = context.get_current_date();
+            println!("within acceptance {:?}", date);
+            if let Some(date) = date {
+                matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday)
+            } else {
+                false
+            }
+        }),
         CalendarModifierType::SummerBreak | CalendarModifierType::HolidayBreak => {
             let start = modifier.activates_at.ok_or_else(|| {
-                ModelError::ModelError(
-                    "activates_at is required for non-weekend modifiers".into(),
-                )
+                ModelError::ModelError("activates_at is required for non-weekend modifiers".into())
             })?;
             let end = modifier.deactivates_at.ok_or_else(|| {
                 ModelError::ModelError(
@@ -218,7 +213,7 @@ mod test {
     use crate::setting_code::SettingCode;
     use crate::settings::SettingCategory;
     use ixa::calendar::Date;
-use ixa::{ExecutionPhase, HashMap};
+    use ixa::{ExecutionPhase, HashMap};
 
     fn make_school_id(school_id: &[u8]) -> SettingCode {
         SettingCode(parse_fips_school_id(school_id).unwrap().1)
@@ -231,7 +226,7 @@ use ixa::{ExecutionPhase, HashMap};
     fn setup(calendar_modifier: Vec<CalendarModifier>) -> Context {
         let mut context = Context::new();
         let parameters = Params {
-            start_date: Some(Date::new(2020, 1, 1).unwrap()),
+            start_date: Date::new(2020, 1, 1).unwrap(),
             // We need to specify an itinerary split here even though we don't draw people from
             // itineraries because `load_synth_population` calls `create_itinerary` for each person,
             // and that function requires an itinerary write function to be set.
@@ -258,6 +253,7 @@ use ixa::{ExecutionPhase, HashMap};
             .set_global_property_value(GlobalParams, parameters)
             .unwrap();
         crate::settings::init(&mut context).unwrap();
+        crate::parameters::init(&mut context).unwrap();
         crate::calendar::init(&mut context).unwrap();
         context
     }
@@ -283,9 +279,9 @@ use ixa::{ExecutionPhase, HashMap};
             },
         ]);
 
-        let Params{ start_date, .. } = context.get_params();
+        let Params { start_date, .. } = context.get_params();
         println!("start date {:?}", start_date);
-        println!("start date weekday {:?}", start_date.unwrap().weekday());
+        println!("start date weekday {:?}", start_date.weekday());
         println!("{:?}", context.get_current_date());
 
         let weekend = Rc::new(RefCell::new(0));
