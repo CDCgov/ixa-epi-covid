@@ -105,6 +105,17 @@ impl CalendarModifier {
                 "prop_time_to_home + prop_time_to_comm must be <= 1.0".to_string(),
             ));
         }
+        // We enforce that some workplace activity remains for workers on weekends.
+        // In combination with mobility reductions, this ensures that setting membership issues do not arise
+        if self.group == CalendarGroup::Worker
+            && self.modifier == CalendarModifierType::Weekend
+            && self.prop_time_to_comm + self.prop_time_to_home >= 1.0
+        {
+            return Err(ModelError::ModelError(
+                "prop_time_to_home + prop_time_to_comm must be < 1.0 for workers on weekends"
+                    .to_string(),
+            ));
+        }
         Ok(())
     }
 }
@@ -169,7 +180,6 @@ fn define_calendar_itinerary_modifier(
     let acceptance: AcceptanceFunction = match modifier.modifier {
         CalendarModifierType::Weekend => Box::new(move |context, _person_id| {
             let date = context.get_current_date();
-            println!("within acceptance {:?}", date);
             if let Some(date) = date {
                 matches!(date.weekday(), Weekday::Saturday | Weekday::Sunday)
             } else {
@@ -273,16 +283,11 @@ mod test {
                 group: CalendarGroup::Worker,
                 modifier: CalendarModifierType::Weekend,
                 activates_at: None,
-                prop_time_to_home: 0.5,
-                prop_time_to_comm: 0.5,
+                prop_time_to_home: 0.25,
+                prop_time_to_comm: 0.25,
                 deactivates_at: None,
             },
         ]);
-
-        let Params { start_date, .. } = context.get_params();
-        println!("start date {:?}", start_date);
-        println!("start date weekday {:?}", start_date.weekday());
-        println!("{:?}", context.get_current_date());
 
         let weekend = Rc::new(RefCell::new(0));
         let weekday = Rc::new(RefCell::new(0));
@@ -308,7 +313,6 @@ mod test {
             let weekend_clone: Rc<RefCell<usize>> = Rc::clone(&weekend);
             let weekday_clone: Rc<RefCell<usize>> = Rc::clone(&weekday);
             context.add_plan(i as f64, move |context| {
-                println!("{:?}", context.get_current_date());
                 let itinerary_school = context.get_itinerary(p1);
                 if itinerary_school == [0.3, 0.0, 0.5, 0.2] {
                     *weekday_clone.borrow_mut() += 1;
@@ -317,9 +321,10 @@ mod test {
                 }
 
                 let itinerary_work = context.get_itinerary(p2);
+                println!("Itinerary for work: {:?}", itinerary_work);
                 if itinerary_work == [0.3, 0.5, 0.0, 0.2] {
                     *weekday_clone.borrow_mut() += 1;
-                } else if itinerary_work == [0.55, 0.0, 0.0, 0.45] {
+                } else if itinerary_work == [0.425, 0.25, 0.0, 0.325] {
                     *weekend_clone.borrow_mut() += 1;
                 }
             });
