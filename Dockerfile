@@ -27,6 +27,8 @@ RUN apt-get update \
 
 RUN uv sync --no-dev --all-packages
 
+RUN mkdir output
+
 COPY --from=model-build /build/target/release/ixa-epi-covid ./target/release/ixa-epi-covid
 
 ENV PATH="/app/.venv/bin:${PATH}"

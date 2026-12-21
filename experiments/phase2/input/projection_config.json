@@ -1,0 +1,20 @@
+{
+    "exe_file": "./target/release/ixa-epi-covid",
+    "experiment_name": "postcalibration_sweep",
+    "force_overwrite": true,
+    "ixa_default_params_file": "./experiments/phase2/input/default_params.json",
+    "output_dir": "output",
+    "input_dir": "input",
+    "outputs_to_read": ["aggregated_deaths_report",
+      "current_hospitalizations_report",
+      "attack_rate_report"],
+    "pool_name":"etr_ixa_projection_test",
+    "blob_container_input_name": "etr-test-input",
+    "blob_container_output_name": "etr-test-output",
+    "repo_name": "ixa-epi-covid",
+    "tag": "latest",
+    "dockerfile": "Dockerfile",
+    "state": "Indiana",
+    "year": 2020,
+    "symptomatic_reporting_prob": 0.7
+  }

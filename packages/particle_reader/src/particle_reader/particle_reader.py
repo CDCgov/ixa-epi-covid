@@ -1,4 +1,6 @@
 import inspect
+import re
+from copy import deepcopy
 from typing import Any, Callable, Concatenate
 
 from calibrationtools.particle import Particle
@@ -9,6 +11,7 @@ def flatten_dict(
     structured_dict: dict[str, Any],
     parent_key: str = "",
     escape_sep: bool = True,
+    flatten_arrays: bool = True,
 ) -> dict[str, Any]:
     """
     Flattens a nested dictionary by concatenating keys with a '.' separator.
@@ -16,6 +19,7 @@ def flatten_dict(
     Args:
         structured_dict (dict[str, Any]): The nested dictionary to flatten.
         parent_key (str): The base key to prepend to each key in the flattened dictionary. Defaults to an empty string.
+        flatten_arrays (bool): Also expose array elements as indexed paths when True. Defaults to False for compatibility.
         escape_sep (bool): Whether to escape the separator in keys that contain it. If True, occurrences of the separator in keys will be prefixed with a backslash. If False, a ValueError will be raised if any key contains the separator. Defaults to True.
 
     Returns:
@@ -23,6 +27,7 @@ def flatten_dict(
     Raises:
         ValueError: If escape_sep is False and any key in the structured_dict contains the separator
     """
+    # Opt in to indexed array paths; existing callers retain list leaf values.
     items = []
     for k, v in structured_dict.items():
         if "." in k:
@@ -35,10 +40,84 @@ def flatten_dict(
 
         new_key = ".".join([parent_key, k]) if parent_key else k
         if isinstance(v, dict):
-            items.extend(flatten_dict(v, new_key).items())
+            items.extend(flatten_dict(v, new_key, flatten_arrays=flatten_arrays).items())
+        elif flatten_arrays and isinstance(v, list):
+            items.extend(_flatten_array(v, new_key).items())
         else:
             items.append((new_key, v))
     return dict(items)
+
+
+def _flatten_array(values: list[Any], parent_key: str) -> dict[str, Any]:
+    """Expose array elements while retaining the original whole-array path."""
+    items = {parent_key: values}
+    for index, value in enumerate(values):
+        path = f"{parent_key}[{index}]"
+        if isinstance(value, dict):
+            items.update(flatten_dict(value, path, flatten_arrays=True))
+        elif isinstance(value, list):
+            items.update(_flatten_array(value, path))
+        else:
+            items[path] = value
+    return items
+
+
+def _parse_parameter_name(name: str) -> list[str | int]:
+    """Parse escaped dictionary keys and nonnegative bracketed array indices."""
+    tokens: list[str | int] = []
+    position = 0
+    while True:
+        key = ""
+        while position < len(name) and name[position] not in ".[":
+            char = name[position]
+            if char == "\\":
+                position += 1
+                if position == len(name):
+                    raise ValueError(f"Trailing escape in parameter name: {name!r}")
+                char = name[position]
+            elif char == "]":
+                raise ValueError(f"Unescaped bracket in parameter name: {name!r}")
+            key += char
+            position += 1
+        tokens.append(key)
+
+        while position < len(name) and name[position] == "[":
+            end = name.find("]", position + 1)
+            index = name[position + 1:end]
+            if end == -1 or not index or any(c not in "0123456789" for c in index):
+                raise ValueError(f"Invalid array index in parameter name: {name!r}")
+            tokens.append(int(index))
+            position = end + 1
+
+        if position == len(name):
+            return tokens
+        if name[position] != ".":
+            raise ValueError(f"Expected '.' in parameter name: {name!r}")
+        position += 1
+
+
+
+def _set_parameter(params: dict[str, Any], name: str, value: Any) -> None:
+    """Update one path in place, creating missing containers as necessary."""
+    tokens = _parse_parameter_name(name)
+    current = params
+    for position, token in enumerate(tokens):
+        if isinstance(token, int):
+            if not isinstance(current, list):
+                raise TypeError(f"Expected an array at index {token} in {name!r}")
+            # Missing indices are allowed when building parameters without defaults.
+            while len(current) <= token:
+                current.append(None)
+        elif not isinstance(current, dict):
+            raise TypeError(f"Expected an object at key {token!r} in {name!r}")
+
+        if position == len(tokens) - 1:
+            current[token] = deepcopy(value)
+            return
+        if (isinstance(current, dict) and token not in current) or current[token] is None:
+            current[token] = [] if isinstance(tokens[position + 1], int) else {}
+        current = current[token]
+
 
 
 def unflatten_parameter_name(
@@ -115,10 +194,11 @@ class ParticleReader:
             dict[str, str]: A mapping from flat particle parameter names to their corresponding flattened keys in the default_params structure.
         """
         if self.default_params:
-            flat_names = flatten_dict(self.default_params)
+            flat_names = flatten_dict(self.default_params, flatten_arrays=True)
             name_key = {}
             for param_name in self.particle_param_names:
                 found_match_count = 0
+
                 for flat_name in flat_names.keys():
                     if flat_name == param_name:
                         name_key.update({param_name: flat_name})
@@ -155,7 +235,13 @@ class ParticleReader:
             flattened keys in the default_params structure, used to guide the unflattening process.
         """
         particle_params = {}
+        indexed_updates = []
+        original_names = flatten_dict(self.default_params)
         for param_name, value in particle.items():
+            path = self.name_key[param_name]
+            if re.search(r"\[[0-9]+\]", path):
+                indexed_updates.append((path, value))
+                continue
             unflattened = unflatten_parameter_name(
                 self.name_key[param_name], value
             )
@@ -165,6 +251,10 @@ class ParticleReader:
         merged_params = apply_dict_overrides(
             self.default_params, particle_params
         )
+        if indexed_updates:
+            merged_params = deepcopy(merged_params)
+            for path, value in indexed_updates:
+                _set_parameter(merged_params, path, value)
         return merged_params
 
     def read_particle(

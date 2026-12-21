@@ -35,9 +35,9 @@ from ixa_epi_covid import (
 input_dir = Path("input")
 output_dir = Path("output")
 
-HOSPITALIZATION_API_URL = (
-    "https://healthdata.gov/api/v3/views/g62h-syeh/query.json"
-)
+HOSPITALIZATION_API_URL = "https://healthdata.gov/resource/g62h-syeh.json"
+
+TARGET_DATA_END_DATE = date(2020, 5, 5)
 
 
 def apply_dtypes(df, dtypes):
@@ -56,8 +56,18 @@ def load_hospitalization_data():
     """
     Load hospitalization data from the CDC API.
     """
-    params = {"query": "SELECT * WHERE `state` = 'IN'"}
-    response = requests.get(HOSPITALIZATION_API_URL, params=params, timeout=60)
+    params = {
+        "$where": "state = 'IN'",
+        "$select": "state,date,inpatient_beds_used_covid",
+        "$limit": 50000,
+    }
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; ixa-epi-covid)"}
+    app_token = os.getenv("SOCRATA_APP_TOKEN")
+    if app_token:
+        headers["X-App-Token"] = app_token
+    response = requests.get(
+        HOSPITALIZATION_API_URL, params=params, headers=headers, timeout=60
+    )
     response.raise_for_status()
     df = pl.DataFrame(response.json())
     HOSPITALIZATION_DTYPES = {
@@ -81,8 +91,10 @@ hosp_data = (
     load_hospitalization_data()
     .filter(pl.col("state") == "IN")
     .select(["date", "inpatient_beds_used_covid"])
+    .with_columns(pl.col("date").cast(pl.Date))
+    .filter(pl.col("date") <= pl.lit(TARGET_DATA_END_DATE))
     .with_columns(
-        (pl.col("date").cast(pl.Date) - pl.lit(date(2020, 1, 1)))
+        (pl.col("date") - pl.lit(date(2020, 1, 1)))
         .dt.total_days()
         .cast(pl.Float64)
         .alias("t_upper"),
@@ -95,7 +107,9 @@ hosp_data = (
 hosp_data = (
     hosp_data.drop("date")
     .rename({"inpatient_beds_used_covid": "count"})
-    .with_columns(pl.lit("hospitalizations").alias("data_type"))
+    .with_columns(
+        pl.lit("hospitalizations").alias("data_type")
+        )
 )
 
 death_data = (
@@ -107,21 +121,24 @@ death_data = (
     .filter(pl.col("state") == "IN")
     .select(["end_date", "new_deaths"])
     .with_columns(
-        (
-            pl.col("end_date").str.strptime(pl.Date, "%m/%d/%Y")
-            - pl.lit(date(2020, 1, 1))
-        )
+        pl.col("end_date").str.strptime(pl.Date, "%m/%d/%Y"),
+        pl.col("new_deaths").cast(pl.Float64).alias("new_deaths"),
+    )
+    .filter(pl.col("end_date") <= pl.lit(TARGET_DATA_END_DATE))
+    .with_columns(
+        (pl.col("end_date") - pl.lit(date(2020, 1, 1)))
         .dt.total_days()
         .cast(pl.Float64)
         .alias("t_upper"),
-        pl.col("new_deaths").cast(pl.Float64).alias("new_deaths"),
     )
     .sort("t_upper")
 )
 death_data = (
     death_data.drop("end_date")
     .rename({"new_deaths": "count"})
-    .with_columns(pl.lit("deaths").alias("data_type"))
+    .with_columns(
+        pl.lit("deaths").alias("data_type"),
+    )
 )
 
 attack_rate_data = pl.DataFrame(
@@ -365,7 +382,7 @@ def main(
                 .alias("negloglikelihood")
             )
         )
-
+        print(joint_deaths)
         joint_hosp = (
             hosp.select(pl.col(["t_upper", "current_hospitalizations"]))
             .join(
@@ -387,7 +404,7 @@ def main(
                 .alias("negloglikelihood")
             )
         )
-
+        print(joint_hosp)
         def ar_difference(
             model_ar: pl.DataFrame, target_ar: pl.DataFrame
         ) -> float:
