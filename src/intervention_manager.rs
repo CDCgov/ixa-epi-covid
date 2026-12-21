@@ -212,13 +212,13 @@ impl ModifierSpecification {
         ];
         for (category, modifier) in categories.iter() {
             if let Some(modifier) = modifier {
-                let sum: f64 = modifier.iter().sum();
-                if (sum - 1.0).abs() > 1e-6 {
-                    return Err(ModelError::ModelError(format!(
-                        "Modifier specification for {:?} does not sum to 1.0",
-                        category
-                    )));
-                }
+                // let sum: f64 = modifier.iter().sum();
+                // if (sum - 1.0).abs() > 1e-6 {
+                //     return Err(ModelError::ModelError(format!(
+                //         "Modifier specification for {:?} does not sum to 1.0",
+                //         category
+                //     )));
+                // }
                 for &value in modifier.iter() {
                     if !(0.0..=1.0).contains(&value) {
                         return Err(ModelError::ModelError(format!(

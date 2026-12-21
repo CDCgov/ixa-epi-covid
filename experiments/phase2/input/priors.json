@@ -34,6 +34,20 @@
                 "min": 1.25,
                 "max": 2.25
             }
+        },
+        "interventions[0].acceptance_probability":{
+            "distribution": "uniform",
+            "parameters": {
+                "min": 0.25,
+                "max": 0.75
+            }
+        },
+        "default_modifiers.CommunityMobilityReduction.community[0]":{
+            "distribution": "uniform",
+            "parameters": {
+                "min": 0.5,
+                "max": 0.95
+            }
         }
     }
 }
