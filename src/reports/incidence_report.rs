@@ -2,7 +2,7 @@ use crate::{
     error::ModelError,
     infectiousness_manager::InfectionStatus,
     population_loader::{Age, Person},
-    symptom_status_manager::SymptomStatus,
+    symptom_status_manager::{HospitalizationStatus, SymptomStatus},
 };
 use ixa::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -50,6 +50,24 @@ pub fn init(context: &mut Context, file_name: &str, period: f64) -> Result<(), M
                         t_upper,
                         age: age.0.0,
                         event: format!("{:?}", symptom_status),
+                        count: *count as u32,
+                    });
+                }
+            }
+        },
+    );
+
+    context.track_periodic_value_change_counts::<Person, (Age,), HospitalizationStatus, _>(
+        period,
+        move |context, counter| {
+            let t_upper = context.get_current_time();
+            if t_upper >= 0.0 {
+                for (stratum, count) in counter.iter() {
+                    let (age, hospitalization_status) = stratum;
+                    context.send_report(PersonPropertyIncidenceReport {
+                        t_upper,
+                        age: age.0.0,
+                        event: format!("{:?}", hospitalization_status),
                         count: *count as u32,
                     });
                 }
