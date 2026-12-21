@@ -161,6 +161,7 @@
             "filename": "intervention_report.csv",
             "period": 1.0
         },
-        "first_death_terminates_run": false
+        "first_death_terminates_run": false,
+        "deaths_stopping_criteria": []
     }
 }

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::{fmt::Debug, path::PathBuf};
 
+use crate::abort_run::DeathsStoppingCriteria;
 use crate::error::ModelError;
 use crate::infection_importation::ImportCasesFromFile;
 use crate::intervention_manager::{Intervention, InterventionModifierSpecification, Modifier};
@@ -114,6 +115,8 @@ pub struct Params {
     pub intervention_report: ReportParams,
     /// Terminate run on first observed death
     pub first_death_terminates_run: bool,
+    // Termination criteria
+    pub deaths_stopping_criteria: Vec<DeathsStoppingCriteria>,
 }
 
 #[allow(clippy::too_many_lines)]
@@ -336,6 +339,10 @@ fn validate_inputs(parameters: &Params) -> Result<(), Box<dyn std::error::Error 
         }
     }
 
+    for criteria in &parameters.deaths_stopping_criteria {
+        criteria.validate()?;
+    }
+
     Ok(())
 }
 
@@ -503,6 +510,7 @@ impl Default for Params {
                 period: None,
             },
             first_death_terminates_run: false,
+            deaths_stopping_criteria: Vec::new(),
         }
     }
 }
