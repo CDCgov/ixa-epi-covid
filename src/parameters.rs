@@ -123,6 +123,8 @@ pub struct Params {
     pub attack_rate_report: ReportParams,
     /// Intervention report with a period and name required
     pub intervention_report: ReportParams,
+    /// effective reproduction number report with a period and name required
+    pub effective_reproduction_number_report: ReportParams,
     /// Terminate run on first observed death
     pub first_death_terminates_run: bool,
 }
@@ -542,6 +544,11 @@ impl Default for Params {
                 period: None,
             },
             intervention_report: ReportParams {
+                write: false,
+                filename: None,
+                period: None,
+            },
+            effective_reproduction_number_report: ReportParams {
                 write: false,
                 filename: None,
                 period: None,

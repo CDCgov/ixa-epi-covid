@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 pub mod aggregated_deaths_report;
 pub mod attack_rate_report;
 pub mod current_hospitalizations_report;
+pub mod effective_reproduction_number_report;
 pub mod incidence_report;
 pub mod intervention_report;
 pub mod prevalence_report;
@@ -70,6 +71,7 @@ pub fn init(context: &mut Context) -> Result<(), ModelError> {
         current_hospitalizations_report,
         attack_rate_report,
         intervention_report,
+        effective_reproduction_number_report,
         ..
     } = context.get_params().clone();
     let mut report_count = 0;
@@ -111,6 +113,12 @@ pub fn init(context: &mut Context) -> Result<(), ModelError> {
         info!("Generating the intervention report.");
         report_count += 1;
     }
+    if let Some((name, period)) = get_period_report_name(&effective_reproduction_number_report)? {
+        effective_reproduction_number_report::init(context, name, period)?;
+        info!("Generating the effective reproduction number report.");
+        report_count += 1;
+    }
+
     info!("Generating {report_count} report(s) in total.");
 
     Ok(())
