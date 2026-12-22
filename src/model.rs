@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use ixa::{ExecutionPhase, prelude::*};
 
 use crate::{
-    abort_run, error::ModelError, infection_importation, infection_propagation_loop, intervention_manager, isolation_guidance, mobility, parameters, population_loader, reports, school_calendar, settings, symptom_status_manager,
+    abort_run, calendar, error::ModelError, infection_importation, infection_propagation_loop, intervention_manager, isolation_guidance, mobility, parameters, population_loader, reports, settings, symptom_status_manager,
 };
 
 pub fn initialize_model(
@@ -36,8 +36,8 @@ pub fn initialize_model(
     info!("Infection propagation loop initialized");
     infection_importation::init(context)?;
     info!("Infection importation initialized");
-    school_calendar::init(context);
-    info!("School calendar initialized");
+    calendar::init(context)?;
+    info!("Calendar initialized");
     intervention_manager::init(context)?;
     info!("Intervention manager initialized");
     isolation_guidance::init(context)?;
