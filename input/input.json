@@ -2,6 +2,7 @@
     "epimodel.GlobalParams": {
         "seed": 1234,
         "max_time": 100.0,
+        "start_date": "2020-03-01",
         "synth_population_file": "input/people_test.csv",
         "initial_prevalence": 0.01,
         "imported_cases_timeseries": {
@@ -57,12 +58,23 @@
                             "School": {"alpha": 0.0},
                             "Community": {"alpha": 0.0}},
         "itinerary_ratios": {"Home": 0.25, "Work": 0.25, "School": 0.25, "Community": 0.25},
-        "school_calendar": [
+        "mobility": {
+            "scale": 1.0,
+            "community_file": "input/community_mobility_test.csv",
+            "workplace_file": "input/workplace_mobility_test.csv"
+        },
+        "calendar": [
             {
+                "group": "Student",
                 "modifier": "Weekend",
-                "activates_at": 3.0,
-                "prop_school_time_to_home": 0.5,
-                "prop_school_time_to_comm": 0.5
+                "prop_time_to_home": 0.5,
+                "prop_time_to_comm": 0.5
+            },
+            {
+                "group": "Worker",
+                "modifier": "Weekend",
+                "prop_time_to_home": 0.4,
+                "prop_time_to_comm": 0.4
             }
         ],
         "default_modifiers": {

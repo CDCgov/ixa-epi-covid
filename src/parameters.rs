@@ -1,13 +1,16 @@
+use ixa::calendar;
+use ixa::calendar::Date;
 use ixa::{HashMap, HashMapExt, HashSet, HashSetExt, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::{fmt::Debug, path::PathBuf};
 
+use crate::calendar::{CalendarModifier, CalendarModifierType};
 use crate::error::ModelError;
 use crate::infection_importation::ImportCasesFromFile;
 use crate::intervention_manager::{Intervention, InterventionModifierSpecification, Modifier};
+use crate::mobility::MobilityParameters;
 use crate::reports::ReportParams;
-use crate::school_calendar::{SchoolCalendarModifier, SchoolCalendarModifierType};
 use crate::settings::SettingCategory;
 use crate::symptom_status_manager::SymptomDelayDistLogNormParams;
 
@@ -47,13 +50,18 @@ impl PartialOrd for AgeGroup {
     }
 }
 
+#[calendar(weeks = "iso")]
 #[derive(Serialize, Deserialize, Debug, Clone)]
 pub struct Params {
     /// The random seed for the simulation.
     pub seed: u64,
     /// The maximum run time of the simulation; even if there are still infections
     /// scheduled to occur, the simulation will stop at this time.
+    #[calendar(inclusive)]
     pub max_time: f64,
+    /// The start date of the simulation.
+    #[calendar(reference)]
+    pub start_date: Date,
     /// The path to the synthetic population file loaded in `population_loader`
     pub synth_population_file: PathBuf,
     /// The proportion of initial people who are infectious when we seed the population.
@@ -92,8 +100,11 @@ pub struct Params {
     pub settings_properties: HashMap<SettingCategory, SettingProperties>,
     /// ratios used to initialize individuals itineraries by setting type.
     pub itinerary_ratios: HashMap<SettingCategory, f64>,
-    /// Vector of modifiers that impacting school itineraries
-    pub school_calendar: Vec<SchoolCalendarModifier>,
+    /// Time varying mobility data informed by google mobility data
+    pub mobility: Option<MobilityParameters>,
+    /// Vector of modifiers that impacting school and workplace itineraries
+    #[calendar]
+    pub calendar: Vec<CalendarModifier>,
     /// Parameters defining default itinerary modifiers
     pub default_modifiers: HashMap<Modifier, InterventionModifierSpecification>,
     /// Parameters defining interventions
@@ -288,33 +299,34 @@ fn validate_inputs(parameters: &Params) -> Result<(), Box<dyn std::error::Error 
         )));
     }
 
-    let mut unique_school_calendar_modifiers: Vec<SchoolCalendarModifier> = Vec::new();
-    for school_calendar_modifier in &parameters.school_calendar {
-        let modifier_params = school_calendar_modifier.clone();
+    let mut unique_calendar_modifiers: Vec<CalendarModifier> = Vec::new();
+    for calendar_modifier in &parameters.calendar {
+        let modifier_params = calendar_modifier;
         modifier_params.validate()?;
-        for unique_modifier in &unique_school_calendar_modifiers {
-            if school_calendar_modifier == unique_modifier {
+        for unique_modifier in &unique_calendar_modifiers {
+            if calendar_modifier == unique_modifier {
                 return Err(Box::new(ModelError::ModelError(
                     "Duplicate school calendar modifiers are not allowed.".to_string(),
                 )));
             }
-            if school_calendar_modifier.modifier == SchoolCalendarModifierType::Weekend
-                && unique_modifier.modifier == SchoolCalendarModifierType::Weekend
+            if calendar_modifier.modifier == CalendarModifierType::Weekend
+                && unique_modifier.modifier == CalendarModifierType::Weekend
+                && calendar_modifier.group == unique_modifier.group
             {
                 return Err(Box::new(ModelError::ModelError(
-                    "Only one weekend modifier is allowed.".to_string(),
+                    "Only one weekend modifier is allowed for each group".to_string(),
                 )));
             }
-            if school_calendar_modifier.modifier != SchoolCalendarModifierType::Weekend
+            if calendar_modifier.modifier != CalendarModifierType::Weekend
                 && modifier_params.deactivates_at.is_none()
             {
                 return Err(Box::new(ModelError::ModelError(
-                    "deactivates_at must be specified for non-weekend school calendar modifiers"
+                    "deactivates_at must be specified for non-weekend calendar modifiers"
                         .to_string(),
                 )));
             }
         }
-        unique_school_calendar_modifiers.push(school_calendar_modifier.clone());
+        unique_calendar_modifiers.push(*calendar_modifier);
     }
 
     let mut default_modifier_types = HashSet::new();
@@ -333,6 +345,33 @@ fn validate_inputs(parameters: &Params) -> Result<(), Box<dyn std::error::Error 
             if intervention != other_intervention {
                 intervention.validate_overlap(other_intervention)?;
             }
+        }
+    }
+
+    if let Some(mobility) = &parameters.mobility {
+        mobility.validate()?;
+    }
+
+    let community_file = parameters
+        .mobility
+        .as_ref()
+        .and_then(|m| m.community_file.as_ref());
+    let workplace_file = parameters
+        .mobility
+        .as_ref()
+        .and_then(|m| m.workplace_file.as_ref());
+    for intervention in &parameters.interventions {
+        if intervention.modifier == Modifier::CommunityMobilityReduction && community_file.is_some()
+        {
+            return Err(Box::new(ModelError::ModelError(
+                "Community mobility reduction interventions cannot be used when community mobility data is provided.".to_string(),
+            )));
+        }
+        if intervention.modifier == Modifier::WorkplaceMobilityReduction && workplace_file.is_some()
+        {
+            return Err(Box::new(ModelError::ModelError(
+                "Workplace mobility reduction interventions cannot be used when workplace mobility data is provided.".to_string(),
+            )));
         }
     }
 
@@ -402,6 +441,9 @@ pub fn init(context: &mut Context) -> Result<(), IxaError> {
     ordered_attack_rate_age_groups.sort();
     let _ =
         context.set_global_property_value(AttackRateAgeGroupsParam, ordered_attack_rate_age_groups);
+    let start_date = context.get_params().start_date;
+    context.set_start_date(start_date);
+    context.set_week_system(Params::WEEK_SYSTEM);
     Ok(())
 }
 
@@ -410,6 +452,7 @@ impl Default for Params {
         Params {
             seed: 0,
             max_time: 0.0,
+            start_date: Date::new(2020, 1, 1).unwrap(),
             synth_population_file: PathBuf::new(),
             initial_prevalence: 0.0,
             imported_cases_timeseries: ImportCasesFromFile {
@@ -464,7 +507,8 @@ impl Default for Params {
             },
             settings_properties: HashMap::new(),
             itinerary_ratios: HashMap::new(),
-            school_calendar: Vec::new(),
+            mobility: None,
+            calendar: Vec::new(),
             default_modifiers: HashMap::new(),
             interventions: Vec::new(),
             prevalence_report: ReportParams {
