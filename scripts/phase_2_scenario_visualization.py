@@ -1,24 +1,12 @@
-import json
-import multiprocessing as mp
 import os
-import pickle
-import shutil
-import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-from typing import Any
 
 import matplotlib.pyplot as plt
-import numpy as np
 import polars as pl
 import requests
 import seaborn as sns
-from calibrationtools.calibration_results import CalibrationResults, Particle
-from mrp.api import apply_dict_overrides
-from scipy.stats import poisson
 
-from ixa_epi_covid import CovidModel
 
 def load_target_data() -> pl.DataFrame:
     input_dir = Path("input")
@@ -26,7 +14,6 @@ def load_target_data() -> pl.DataFrame:
     HOSPITALIZATION_API_URL = "https://healthdata.gov/resource/g62h-syeh.json"
 
     TARGET_DATA_END_DATE = date(2020, 5, 5)
-
 
     def apply_dtypes(df, dtypes):
         """
@@ -38,7 +25,6 @@ def load_target_data() -> pl.DataFrame:
             if column in df.columns
         ]
         return df.with_columns(casts) if casts else df
-
 
     def load_hospitalization_data():
         """
@@ -69,9 +55,10 @@ def load_target_data() -> pl.DataFrame:
         }
 
         df = apply_dtypes(df, HOSPITALIZATION_DTYPES)
-        df = df.with_columns(pl.col("date").str.to_date("%Y-%m-%dT%H:%M:%S%.3f"))
+        df = df.with_columns(
+            pl.col("date").str.to_date("%Y-%m-%dT%H:%M:%S%.3f")
+        )
         return df
-
 
     # -----------------------
     # Hospitalization data
@@ -96,9 +83,12 @@ def load_target_data() -> pl.DataFrame:
         hosp_data.drop("date")
         .rename({"inpatient_beds_used_covid": "count"})
         .with_columns(
-            (pl.col("count") * 50000 / 6700000).round(0).cast(pl.Float64).alias("count"),
-            pl.lit("hospitalizations").alias("data_type")
-            )
+            (pl.col("count") * 50000 / 6700000)
+            .round(0)
+            .cast(pl.Float64)
+            .alias("count"),
+            pl.lit("hospitalizations").alias("data_type"),
+        )
     )
 
     death_data = (
@@ -126,8 +116,12 @@ def load_target_data() -> pl.DataFrame:
         death_data.drop("end_date")
         .rename({"new_deaths": "count"})
         .with_columns(
-            (pl.col("count") * 50000 / 6700000).round(0).cast(pl.Float64).alias("count"),
-            pl.lit("deaths").alias("data_type"))
+            (pl.col("count") * 50000 / 6700000)
+            .round(0)
+            .cast(pl.Float64)
+            .alias("count"),
+            pl.lit("deaths").alias("data_type"),
+        )
     )
 
     target_attack_rate_data = pl.DataFrame(
@@ -171,7 +165,9 @@ def load_target_data() -> pl.DataFrame:
     return target_data
 
 
-def plot_trajectories_by_scenario(target_data: pl.DataFrame, traj_type: str, sim_dir: Path):
+def plot_trajectories_by_scenario(
+    target_data: pl.DataFrame, traj_type: str, sim_dir: Path
+):
     """
     Plot model trajectories for each scenario, faceted by scenario.
     """
@@ -199,7 +195,9 @@ def plot_trajectories_by_scenario(target_data: pl.DataFrame, traj_type: str, sim
         for particle_folder in particle_dir.iterdir():
             print(particle_folder)
             if not particle_folder.is_dir():
-                print(f"Skipping {particle_folder} because it is not a directory.")
+                print(
+                    f"Skipping {particle_folder} because it is not a directory."
+                )
                 continue
             try:
                 particle = int(particle_folder.name.split(".")[0])
@@ -260,6 +258,7 @@ def plot_trajectories_by_scenario(target_data: pl.DataFrame, traj_type: str, sim
     grid.figure.suptitle(f"Simulated {traj_type} by Scenario", y=1.02)
     plt.tight_layout()
     plt.show()
+
 
 def plot_attack_rate_histograms_grid_by_scenario(
     target_data: pl.DataFrame, particle_count: int, bins: int = 20
@@ -341,18 +340,23 @@ def plot_attack_rate_histograms_grid_by_scenario(
     fig.suptitle("Simulated attack rates versus observed by generation")
     plt.tight_layout()
     plt.show()
-    
+
 
 def main():
     wd = Path("experiments", "phase2")
     results_name = "azure_diagnostics_small_pop"
-    sim_dir = Path("experiments/phase2/scenarios/phase_2_parameter_test/experiments/phase2/scenarios/phase_2_parameter_test")
+    sim_dir = Path(
+        "experiments/phase2/scenarios/phase_2_parameter_test/experiments/phase2/scenarios/phase_2_parameter_test"
+    )
     target_data = load_target_data()
-    plot_trajectories_by_scenario(target_data, traj_type="deaths", sim_dir=sim_dir)
-    plot_trajectories_by_scenario(target_data, traj_type="hospitalizations", sim_dir=sim_dir)
+    plot_trajectories_by_scenario(
+        target_data, traj_type="deaths", sim_dir=sim_dir
+    )
+    plot_trajectories_by_scenario(
+        target_data, traj_type="hospitalizations", sim_dir=sim_dir
+    )
     plot_attack_rate_histograms_grid_by_scenario(target_data)
-    
-    
+
 
 if __name__ == "__main__":
     main()

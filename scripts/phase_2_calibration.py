@@ -107,9 +107,7 @@ hosp_data = (
 hosp_data = (
     hosp_data.drop("date")
     .rename({"inpatient_beds_used_covid": "count"})
-    .with_columns(
-        pl.lit("hospitalizations").alias("data_type")
-        )
+    .with_columns(pl.lit("hospitalizations").alias("data_type"))
 )
 
 death_data = (
@@ -405,6 +403,7 @@ def main(
             )
         )
         print(joint_hosp)
+
         def ar_difference(
             model_ar: pl.DataFrame, target_ar: pl.DataFrame
         ) -> float:

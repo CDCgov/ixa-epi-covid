@@ -1,13 +1,8 @@
 import json
-import multiprocessing as mp
 import os
 import pickle
-import shutil
-import tempfile
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
@@ -15,10 +10,8 @@ import polars as pl
 import requests
 import seaborn as sns
 from calibrationtools.calibration_results import CalibrationResults, Particle
-from mrp.api import apply_dict_overrides
-from scipy.stats import poisson, Normal
+from scipy.stats import Normal, poisson
 
-from ixa_epi_covid import CovidModel
 
 def load_target_data() -> pl.DataFrame:
     input_dir = Path("input")
@@ -26,7 +19,6 @@ def load_target_data() -> pl.DataFrame:
     HOSPITALIZATION_API_URL = "https://healthdata.gov/resource/g62h-syeh.json"
 
     TARGET_DATA_END_DATE = date(2020, 5, 5)
-
 
     def apply_dtypes(df, dtypes):
         """
@@ -38,7 +30,6 @@ def load_target_data() -> pl.DataFrame:
             if column in df.columns
         ]
         return df.with_columns(casts) if casts else df
-
 
     def load_hospitalization_data():
         """
@@ -69,9 +60,10 @@ def load_target_data() -> pl.DataFrame:
         }
 
         df = apply_dtypes(df, HOSPITALIZATION_DTYPES)
-        df = df.with_columns(pl.col("date").str.to_date("%Y-%m-%dT%H:%M:%S%.3f"))
+        df = df.with_columns(
+            pl.col("date").str.to_date("%Y-%m-%dT%H:%M:%S%.3f")
+        )
         return df
-
 
     # -----------------------
     # Hospitalization data
@@ -98,7 +90,7 @@ def load_target_data() -> pl.DataFrame:
         .with_columns(
             # (pl.col("count") * 50000 / 6700000).round(0).cast(pl.Float64).alias("count"),
             pl.lit("hospitalizations").alias("data_type")
-            )
+        )
     )
 
     death_data = (
@@ -127,7 +119,8 @@ def load_target_data() -> pl.DataFrame:
         .rename({"new_deaths": "count"})
         .with_columns(
             # (pl.col("count") * 50000 / 6700000).round(0).cast(pl.Float64).alias("count"),
-            pl.lit("deaths").alias("data_type"))
+            pl.lit("deaths").alias("data_type")
+        )
     )
 
     target_attack_rate_data = pl.DataFrame(
@@ -147,31 +140,35 @@ def load_target_data() -> pl.DataFrame:
         },
     )
 
-    target_data = pl.concat(
-        [
-            df.select(
-                pl.col("t_upper").cast(pl.Float64),
-                pl.col("count").cast(pl.Float64),
-                pl.col("data_type").cast(pl.String),
-                pl.col("lower").cast(pl.Float64)
-                if "lower" in df.columns
-                else pl.lit(None).cast(pl.Float64).alias("lower"),
-                pl.col("upper").cast(pl.Float64)
-                if "upper" in df.columns
-                else pl.lit(None).cast(pl.Float64).alias("upper"),
-            )
-            for df in (
-                target_hosp_data,
-                target_death_data,
-                target_attack_rate_data,
-            )
-        ],
-        how="vertical",
-    ).sort(["data_type", "t_upper"]).with_columns(
-        (
-            pl.lit(date(2020, 1, 1))
-            + pl.duration(days=pl.col("t_upper").cast(pl.Int64) - 1)
-        ).alias("date")
+    target_data = (
+        pl.concat(
+            [
+                df.select(
+                    pl.col("t_upper").cast(pl.Float64),
+                    pl.col("count").cast(pl.Float64),
+                    pl.col("data_type").cast(pl.String),
+                    pl.col("lower").cast(pl.Float64)
+                    if "lower" in df.columns
+                    else pl.lit(None).cast(pl.Float64).alias("lower"),
+                    pl.col("upper").cast(pl.Float64)
+                    if "upper" in df.columns
+                    else pl.lit(None).cast(pl.Float64).alias("upper"),
+                )
+                for df in (
+                    target_hosp_data,
+                    target_death_data,
+                    target_attack_rate_data,
+                )
+            ],
+            how="vertical",
+        )
+        .sort(["data_type", "t_upper"])
+        .with_columns(
+            (
+                pl.lit(date(2020, 1, 1))
+                + pl.duration(days=pl.col("t_upper").cast(pl.Int64) - 1)
+            ).alias("date")
+        )
     )
     return target_data
 
@@ -268,6 +265,7 @@ def outputs_to_distance(deaths, hosp, ar, target_data: pl.DataFrame) -> float:
     hosp_distance = joint_hosp["negloglikelihood"].mean()
     return float(deaths_distance + hosp_distance + ar_distance)
 
+
 def load_calibration_results(calibration_dir: Path) -> CalibrationResults:
     """
     Load calibration results from a specified directory.
@@ -281,6 +279,7 @@ def load_calibration_results(calibration_dir: Path) -> CalibrationResults:
     with open(calibration_dir / "results.pkl", "rb") as fp:
         results: CalibrationResults = pickle.load(fp)
     return results
+
 
 def print_calibration_diagnostics(results: CalibrationResults):
     diagnostics = results.get_diagnostics()
@@ -296,6 +295,7 @@ def print_calibration_diagnostics(results: CalibrationResults):
             indent=4,
         )
     )
+
 
 def plot_distance_histogram_by_generation(
     results: CalibrationResults, bins: int = 20
@@ -321,7 +321,6 @@ def plot_distance_histogram_by_generation(
         .sort("generation")
     )
 
-
     grid = sns.FacetGrid(
         distances.to_pandas(),
         col="generation",
@@ -342,6 +341,7 @@ def plot_distance_histogram_by_generation(
     grid.figure.suptitle("Distance distribution by generation", y=1.02)
     plt.tight_layout()
     plt.show()
+
 
 def plot_acceptance_rate_by_generation(results):
     """
@@ -372,18 +372,18 @@ def plot_acceptance_rate_by_generation(results):
     plt.tight_layout()
     plt.show()
 
-def plot_ess_by_generation(results):
 
+def plot_ess_by_generation(results):
     ess_vals = [
-            p.ess for p in results.population_archive.values() if not p.is_empty()
-        ]
+        p.ess for p in results.population_archive.values() if not p.is_empty()
+    ]
     ess_vals.append(results.ess)
 
     ess = pl.DataFrame(
         [
             {
                 "generation": generation,
-                "ess":ess_vals[generation],
+                "ess": ess_vals[generation],
             }
             for generation in range(len(ess_vals))
         ],
@@ -404,6 +404,7 @@ def plot_ess_by_generation(results):
     plt.grid(axis="y", which="both")
     plt.tight_layout()
     plt.show()
+
 
 def plot_correlation_matrix(results: CalibrationResults):
     corr = np.asarray(
@@ -530,11 +531,20 @@ def plot_parameter_distributions_by_generation(
         text.set_rotation(0)
         text.set_va("center")
     grid.set_axis_labels("Value", "Density")
-    grid.figure.suptitle("Parameter distributions by generation compared to prior", y=1.02)
+    grid.figure.suptitle(
+        "Parameter distributions by generation compared to prior", y=1.02
+    )
     plt.tight_layout()
     plt.show()
 
-def plot_trajectories_by_generation(results: CalibrationResults, target_data: pl.DataFrame, traj_type: str, particle_count: int, sim_dir: Path):
+
+def plot_trajectories_by_generation(
+    results: CalibrationResults,
+    target_data: pl.DataFrame,
+    traj_type: str,
+    particle_count: int,
+    sim_dir: Path,
+):
     """
     Plot model trajectories for each generation, faceted by generation.
     """
@@ -562,7 +572,6 @@ def plot_trajectories_by_generation(results: CalibrationResults, target_data: pl
             pl.read_parquet(report_path).with_columns(
                 pl.lit(particle).alias("particle"),
                 pl.lit(particle // particle_count).alias("generation"),
-
             )
         )
 
@@ -611,7 +620,14 @@ def plot_trajectories_by_generation(results: CalibrationResults, target_data: pl
     plt.tight_layout()
     plt.show()
 
-def plot_trajectory_quantiles_by_generation(results: CalibrationResults, target_data: pl.DataFrame, traj_type: str, particle_count: int, sim_dir: Path):
+
+def plot_trajectory_quantiles_by_generation(
+    results: CalibrationResults,
+    target_data: pl.DataFrame,
+    traj_type: str,
+    particle_count: int,
+    sim_dir: Path,
+):
     """
     Plot model trajectory quantiles for each generation, faceted by generation.
     """
@@ -719,12 +735,20 @@ def plot_trajectory_quantiles_by_generation(results: CalibrationResults, target_
 
     grid.set_titles(col_template="Generation {col_name}")
     grid.set_axis_labels("Time", traj_type.capitalize())
-    grid.figure.suptitle(f"Simulated {traj_type} by generation versus observed {traj_type}", y=1.02)
+    grid.figure.suptitle(
+        f"Simulated {traj_type} by generation versus observed {traj_type}",
+        y=1.02,
+    )
     plt.tight_layout()
     plt.show()
 
+
 def plot_attack_rate_histograms_grid_by_generation(
-    results: CalibrationResults, target_data: pl.DataFrame, particle_count: int, sim_dir: Path, bins: int = 20
+    results: CalibrationResults,
+    target_data: pl.DataFrame,
+    particle_count: int,
+    sim_dir: Path,
+    bins: int = 20,
 ):
     """
     Plot simulated attack rate histograms with rows as generations and
@@ -812,9 +836,12 @@ def plot_attack_rate_histograms_grid_by_generation(
             ax.set_ylabel(f"Generation {generation}\nDensity")
     handles, labels = axes[0, 0].get_legend_handles_labels()
     fig.legend(handles, labels, loc="upper center", bbox_to_anchor=(0.5, 0))
-    fig.suptitle("Simulated attack rates by generation versus assumed distribution of target seroprevalence data")
+    fig.suptitle(
+        "Simulated attack rates by generation versus assumed distribution of target seroprevalence data"
+    )
     plt.tight_layout(rect=(0, 0.08, 1, 0.96))
     plt.show()
+
 
 def plot_target_data(target_data: pl.DataFrame):
     """
@@ -868,12 +895,15 @@ def plot_target_data(target_data: pl.DataFrame):
     plt.tight_layout()
     plt.show()
 
+
 def main():
     wd = Path("experiments", "phase2")
     results_name = "phase_2_final_v1"
 
     calibration_dir = wd / "calibration" / results_name
-    sim_dir = Path("experiments/phase2/calibration/phase_2_final_v1/experiments/phase2/calibration/phase_2_final_v1/simulations")
+    sim_dir = Path(
+        "experiments/phase2/calibration/phase_2_final_v1/experiments/phase2/calibration/phase_2_final_v1/simulations"
+    )
     results = load_calibration_results(calibration_dir)
     target_data = load_target_data()
     # plot_target_data(target_data)
@@ -882,37 +912,38 @@ def main():
     plot_distance_histogram_by_generation(results)
     plot_parameter_distributions_by_generation(results)
     plot_trajectories_by_generation(
-        results, 
-        target_data, 
-        traj_type="deaths", 
+        results,
+        target_data,
+        traj_type="deaths",
         particle_count=500,
-        sim_dir = sim_dir)
+        sim_dir=sim_dir,
+    )
     plot_trajectories_by_generation(
-        results, 
-        target_data, 
-        traj_type="hospitalizations", 
+        results,
+        target_data,
+        traj_type="hospitalizations",
         particle_count=500,
-        sim_dir = sim_dir)
+        sim_dir=sim_dir,
+    )
     plot_trajectory_quantiles_by_generation(
-        results, 
-        target_data, 
-        traj_type="deaths", 
+        results,
+        target_data,
+        traj_type="deaths",
         particle_count=500,
-        sim_dir = sim_dir)
+        sim_dir=sim_dir,
+    )
     plot_trajectory_quantiles_by_generation(
-        results, 
-        target_data, 
-        traj_type="hospitalizations", 
+        results,
+        target_data,
+        traj_type="hospitalizations",
         particle_count=500,
-        sim_dir = sim_dir)
+        sim_dir=sim_dir,
+    )
     plot_attack_rate_histograms_grid_by_generation(
-        results, 
-        target_data, 
-        particle_count=500,
-        sim_dir = sim_dir)
+        results, target_data, particle_count=500, sim_dir=sim_dir
+    )
     plot_correlation_matrix(results)
-    
-    
+
 
 if __name__ == "__main__":
     main()

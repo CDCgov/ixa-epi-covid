@@ -40,7 +40,9 @@ def flatten_dict(
 
         new_key = ".".join([parent_key, k]) if parent_key else k
         if isinstance(v, dict):
-            items.extend(flatten_dict(v, new_key, flatten_arrays=flatten_arrays).items())
+            items.extend(
+                flatten_dict(v, new_key, flatten_arrays=flatten_arrays).items()
+            )
         elif flatten_arrays and isinstance(v, list):
             items.extend(_flatten_array(v, new_key).items())
         else:
@@ -73,19 +75,29 @@ def _parse_parameter_name(name: str) -> list[str | int]:
             if char == "\\":
                 position += 1
                 if position == len(name):
-                    raise ValueError(f"Trailing escape in parameter name: {name!r}")
+                    raise ValueError(
+                        f"Trailing escape in parameter name: {name!r}"
+                    )
                 char = name[position]
             elif char == "]":
-                raise ValueError(f"Unescaped bracket in parameter name: {name!r}")
+                raise ValueError(
+                    f"Unescaped bracket in parameter name: {name!r}"
+                )
             key += char
             position += 1
         tokens.append(key)
 
         while position < len(name) and name[position] == "[":
             end = name.find("]", position + 1)
-            index = name[position + 1:end]
-            if end == -1 or not index or any(c not in "0123456789" for c in index):
-                raise ValueError(f"Invalid array index in parameter name: {name!r}")
+            index = name[position + 1 : end]
+            if (
+                end == -1
+                or not index
+                or any(c not in "0123456789" for c in index)
+            ):
+                raise ValueError(
+                    f"Invalid array index in parameter name: {name!r}"
+                )
             tokens.append(int(index))
             position = end + 1
 
@@ -96,7 +108,6 @@ def _parse_parameter_name(name: str) -> list[str | int]:
         position += 1
 
 
-
 def _set_parameter(params: dict[str, Any], name: str, value: Any) -> None:
     """Update one path in place, creating missing containers as necessary."""
     tokens = _parse_parameter_name(name)
@@ -104,7 +115,9 @@ def _set_parameter(params: dict[str, Any], name: str, value: Any) -> None:
     for position, token in enumerate(tokens):
         if isinstance(token, int):
             if not isinstance(current, list):
-                raise TypeError(f"Expected an array at index {token} in {name!r}")
+                raise TypeError(
+                    f"Expected an array at index {token} in {name!r}"
+                )
             # Missing indices are allowed when building parameters without defaults.
             while len(current) <= token:
                 current.append(None)
@@ -114,10 +127,13 @@ def _set_parameter(params: dict[str, Any], name: str, value: Any) -> None:
         if position == len(tokens) - 1:
             current[token] = deepcopy(value)
             return
-        if (isinstance(current, dict) and token not in current) or current[token] is None:
-            current[token] = [] if isinstance(tokens[position + 1], int) else {}
+        if (isinstance(current, dict) and token not in current) or current[
+            token
+        ] is None:
+            current[token] = (
+                [] if isinstance(tokens[position + 1], int) else {}
+            )
         current = current[token]
-
 
 
 def unflatten_parameter_name(

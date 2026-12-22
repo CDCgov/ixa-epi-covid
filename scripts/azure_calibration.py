@@ -8,93 +8,48 @@ import warnings
 from datetime import date
 from pathlib import Path
 
-import numpy as np
 import polars as pl
-import requests
 from calibrationtools import (
     ABCSampler,
     AdaptMultivariateNormalVariance,
-    IndependentKernels,
-    MultivariateNormalKernel,
-    Particle,
-    SeedKernel,
 )
 from calibrationtools.azure_batch_executor import AzureBatchExecutor
 from dotenv import load_dotenv
-from particle_reader import ParticleReader
-from requests.exceptions import HTTPError
-from scipy.stats import poisson
-from us import states
 
 from ixa_epi_covid import (
     CovidModel,
     CovidModelConfig,
-    update_epimodel_output_dir,
 )
 
 input_dir = Path("input")
 output_dir = Path("output")
 
-HOSPITALIZATION_API_URL = "https://healthdata.gov/resource/g62h-syeh.json"
-
 TARGET_DATA_END_DATE = date(2020, 5, 5)
 
 
-def apply_dtypes(df, dtypes):
-    """
-    Cast dataframe columns using a dtype dictionary.
-    """
-    casts = [
-        pl.col(column).cast(dtype, strict=False)
-        for column, dtype in dtypes.items()
-        if column in df.columns
-    ]
-    return df.with_columns(casts) if casts else df
-
-
 def load_hospitalization_data():
-    """
-    Load hospitalization data from the CDC API.
-    """
-    params = {
-        "$where": "state = 'IN'",
-        "$select": "state,date,inpatient_beds_used_covid",
-        "$limit": 50000,
-    }
-    headers = {"User-Agent": "Mozilla/5.0 (compatible; ixa-epi-covid)"}
-    app_token = os.getenv("SOCRATA_APP_TOKEN")
-    if app_token:
-        headers["X-App-Token"] = app_token
-    response = requests.get(
-        HOSPITALIZATION_API_URL, params=params, headers=headers, timeout=60
+    return (
+        pl.read_csv(
+            input_dir / "COVID-19 Hospitalizations.csv",
+            infer_schema=False,
+        )
+        .filter(pl.col("state") == "IN")
+        .select(["date", "inpatient_beds_used_covid"])
+        .with_columns(
+            pl.col("date").str.to_date("%Y/%m/%d"),
+            pl.col("inpatient_beds_used_covid")
+            .str.replace_all(",", "")
+            .cast(pl.Float64),
+        )
     )
-    response.raise_for_status()
-    df = pl.DataFrame(response.json())
-    HOSPITALIZATION_DTYPES = {
-        "state": pl.String,
-        "date": pl.String,
-        **{
-            column: pl.Float64
-            for column in df.columns
-            if column not in {"state", "date"}
-        },
-    }
-
-    df = apply_dtypes(df, HOSPITALIZATION_DTYPES)
-    df = df.with_columns(pl.col("date").str.to_date("%Y-%m-%dT%H:%M:%S%.3f"))
-    return df
 
 
 # -----------------------
 # Hospitalization data
 hosp_data = (
     load_hospitalization_data()
-    .filter(pl.col("state") == "IN")
-    .select(["date", "inpatient_beds_used_covid"])
-    .with_columns(pl.col("date").cast(pl.Date))
-    .filter(pl.col("date") <= pl.lit(TARGET_DATA_END_DATE))
     .with_columns(
-        (pl.col("date") - pl.lit(date(2020, 1, 1)))
+        (pl.col("date").cast(pl.Date) - pl.lit(date(2020, 1, 1)))
         .dt.total_days()
         .cast(pl.Float64)
         .alias("t_upper"),
@@ -107,9 +62,7 @@ hosp_data = (
 hosp_data = (
     hosp_data.drop("date")
     .rename({"inpatient_beds_used_covid": "count"})
-    .with_columns(
-        pl.lit("hospitalizations").alias("data_type")
-        )
+    .with_columns(pl.lit("hospitalizations").alias("data_type"))
 )
 
 death_data = (
@@ -203,7 +156,7 @@ def get_synth_pop_file(config: CovidModelConfig) -> str:
         if os.path.exists(synth_pop_file_env):
             filename = os.path.basename(synth_pop_file_env)
             local_synth_pop_file = Path(
-                "experiments", "phase2", "input", filename
+                "experiments", "phase3", "input", filename
             )
             if not local_synth_pop_file.exists() and synth_pop_file_env != str(
                 local_synth_pop_file
@@ -226,7 +179,7 @@ def build_executor(
 ) -> AzureBatchExecutor:
     """Create the Azure executor configured by the smoke-test command line."""
     args = argparse.Namespace(
-        base_name="phase2-calibration",
+        base_name="phase3-calibration",
         registry_server=None,
         image_name="ixa-epi-covid",
         image_tag="latest",
@@ -270,7 +223,7 @@ def build_executor(
 
 # Create the priors and perturbation kernels -----------------------------------------------
 
-PRIORS_FILE = "experiments/phase2/input/priors.json"
+PRIORS_FILE = "experiments/phase3/input/priors.json"
 
 
 def main(
@@ -379,22 +332,20 @@ def main(
         pickle.dump(config, fp)
 
 
-
-
 parser = argparse.ArgumentParser(
-    description="Run phase 2 calibration for ixa-epi-covid."
+    description="Run phase 3 calibration for ixa-epi-covid."
 )
 parser.add_argument(
     "--config_file",
     "-c",
     type=str,
-    help="Path to the configuration file for phase 2 calibration.",
+    help="Path to the configuration file for phase 3 calibration.",
 )
 parser.add_argument(
     "--output-dir",
     "-o",
     type=str,
-    default="experiments/phase2/calibration/output",
+    default="experiments/phase3/calibration/output",
     help="Path to the output directory where results will be saved.",
 )
 

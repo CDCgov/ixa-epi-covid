@@ -229,6 +229,7 @@ class CovidModel(MRPModel):
             )
         )
         print(joint_hosp)
+
         def ar_difference(
             model_ar: pl.DataFrame, target_ar: pl.DataFrame
         ) -> float:
@@ -254,7 +255,7 @@ class CovidModel(MRPModel):
             f"Deaths distance: {deaths_distance}, Hospitalizations distance: {hosp_distance}, Attack rate distance: {ar_distance}"
         )
         return float(deaths_distance + hosp_distance + ar_distance)
-    
+
     @staticmethod
     def simulate_azure(model_inputs_file: str) -> pl.DataFrame:
         print(f"Reading model inputs from {model_inputs_file}")
@@ -270,7 +271,7 @@ class CovidModel(MRPModel):
         input_dir = Path(config_inputs["input_dir"])
         rel_dir = input_dir.relative_to("/")
         input_file_path = Path("/input") / rel_dir / "input_modified.json"
-        output_file_path = Path("/input") /rel_dir
+        output_file_path = Path("/input") / rel_dir
         print(input_file_path)
         print(output_file_path)
         ixa_inputs["epimodel.GlobalParams"]["seed"] = int(

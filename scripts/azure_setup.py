@@ -1,10 +1,11 @@
+import json
+import os
 import subprocess
 from pathlib import Path
-import json
 
 from cfa.cloudops import CloudClient
 from dotenv import load_dotenv
-import os
+
 
 def build_and_upload_with_podman(
     registry_name: str,
@@ -58,11 +59,12 @@ def build_and_upload_with_podman(
     subprocess.run(["podman", "push", image_name], check=True)
     return image_name
 
+
 def setup_blob_containers(
-        client:CloudClient,
-        input_container: str,
-        output_container: str,
-        files_to_send_to_input: list[str],
+    client: CloudClient,
+    input_container: str,
+    output_container: str,
+    files_to_send_to_input: list[str],
 ):
     client.create_blob_container(input_container)
     client.create_blob_container(output_container)
@@ -74,18 +76,25 @@ def setup_blob_containers(
     print(client.list_blob_files(input_container))
     print(client.list_blob_files(output_container))
 
-## Setup-----------    
+
+## Setup-----------
 load_dotenv()
 cc = CloudClient()
 with open("experiments/phase2/input/scenario_config.json", "r") as file:
     config = json.load(file)
-files_to_send = ["in.csv", "people_test.csv", "importation_test.csv", "synth_pop_people_IN_50_000.csv"]
+files_to_send = [
+    "in.csv",
+    "people_test.csv",
+    "importation_test.csv",
+    "synth_pop_people_IN_50_000.csv",
+]
 
 setup_blob_containers(
-    client= cc,
+    client=cc,
     input_container=config["blob_container_input_name"],
     output_container=config["blob_container_output_name"],
-    files_to_send_to_input=files_to_send)
+    files_to_send_to_input=files_to_send,
+)
 
 # build_and_upload_with_podman(
 #     registry_name=os.getenv('AZURE_CONTAINER_REGISTRY_ACCOUNT'),
