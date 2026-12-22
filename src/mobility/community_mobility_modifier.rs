@@ -79,21 +79,12 @@ impl ContextCommunityMobilityModifierExt for Context {}
 #[cfg(test)]
 mod test {
     use super::*;
-<<<<<<< HEAD
     use crate::Age;
     use crate::calendar::{CalendarGroup, CalendarModifier, CalendarModifierType};
     use crate::itinerary_manager::ContextItineraryModifierExt;
     use crate::parameters::{GlobalParams, Params, SettingProperties};
     use crate::pop_reader::parser::{parse_fips_home_id, parse_fips_school_id};
     use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
-=======
-    use crate::itinerary_manager::ContextItineraryModifierExt;
-    use crate::parameters::{GlobalParams, Params, SettingProperties};
-    use crate::pop_reader::parser::{parse_fips_home_id, parse_fips_school_id};
-    use crate::school_calendar::{SchoolCalendarModifier, SchoolCalendarModifierType};
-    use crate::settings::{Itinerary, Person, SettingCategory, SettingCode};
-    use crate::{Age, school_calendar};
->>>>>>> 238e236 (feat: community mobility (#230))
     use ixa::{ExecutionPhase, HashMap, assert_almost_eq};
 
     fn setup() -> Context {
@@ -115,20 +106,12 @@ mod test {
                 (SettingCategory::Work, 0.25),
                 (SettingCategory::Community, 0.25),
             ]),
-<<<<<<< HEAD
             calendar: vec![CalendarModifier {
                 group: CalendarGroup::Student,
                 modifier: CalendarModifierType::Weekend,
                 activates_at: None,
                 prop_time_to_home: 0.5,
                 prop_time_to_comm: 0.5,
-=======
-            school_calendar: vec![SchoolCalendarModifier {
-                modifier: SchoolCalendarModifierType::Weekend,
-                activates_at: 3.0,
-                prop_school_time_to_home: 0.5,
-                prop_school_time_to_comm: 0.5,
->>>>>>> 238e236 (feat: community mobility (#230))
                 deactivates_at: None,
             }],
             ..Default::default()
@@ -137,10 +120,7 @@ mod test {
             .set_global_property_value(GlobalParams, parameters)
             .unwrap();
         crate::settings::init(&mut context).unwrap();
-<<<<<<< HEAD
         crate::parameters::init(&mut context).unwrap();
-=======
->>>>>>> 238e236 (feat: community mobility (#230))
         context
     }
 
@@ -302,12 +282,8 @@ mod test {
             values: vec![0.0, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
         };
         context.set_community_mobility_modifier(mobility_data);
-<<<<<<< HEAD
         crate::calendar::init(&mut context).unwrap();
 
-=======
-        school_calendar::init(&mut context);
->>>>>>> 238e236 (feat: community mobility (#230))
         context.add_plan_with_phase(
             1.0,
             move |context| {
