@@ -173,6 +173,11 @@
             "filename": "intervention_report.csv",
             "period": 1.0
         },
+        "effective_reproduction_number_report": {
+            "write": true,
+            "filename": "effective_reproduction_number_report.csv",
+            "period": 1.0
+        },
         "first_death_terminates_run": false
     }
 }
